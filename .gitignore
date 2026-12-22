@@ -1,0 +1,74 @@
+# Build directories
+/build/
+/build-*/
+/cmake-build-*/
+/out/
+
+# CMake generated files
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+compile_commands.json
+CTestTestfile.cmake
+CPackConfig.cmake
+CPackSourceConfig.cmake
+_deps/
+Makefile
+
+# Compiled binaries and object files
+*.o
+*.obj
+*.d
+*.so
+*.so.*
+*.a
+*.la
+*.lo
+*.pch
+*.gch
+
+# Qt / moc / uic / rcc generated files
+*_autogen/
+moc_*.cpp
+moc_*.h
+qrc_*.cpp
+ui_*.h
+CMakeLists.txt.user*
+*.pro.user*
+.qtc_clangd/
+
+# Debian & Flatpak packaging artifacts
+*.deb
+*.ddeb
+*.dsc
+*.changes
+*.buildinfo
+*.tar.gz
+*.tar.xz
+.flatpak-builder/
+
+# Local scratch / output directories & SQLite databases
+/outputs/
+/work/
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# Editors, IDEs, and language servers
+.vscode/
+.idea/
+.cache/
+.clangd/
+*~
+*.swp
+*.swo
+
+# OS & environment files
+.DS_Store
+Thumbs.db
+.env
+.env.*
+!.env.example
