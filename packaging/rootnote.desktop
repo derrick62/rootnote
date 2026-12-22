@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Rootnote
+Comment=Local-first music player
+Exec=rootnote %U
+Icon=rootnote
+Terminal=false
+Categories=AudioVideo;Audio;Player;Music;
+MimeType=audio/mpeg;audio/flac;audio/ogg;audio/wav;audio/aac;

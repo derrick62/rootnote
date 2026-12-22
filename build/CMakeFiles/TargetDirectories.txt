@@ -1,0 +1,9 @@
+/home/derick/Desktop/rootnote/build/CMakeFiles/rootnote.dir
+/home/derick/Desktop/rootnote/build/CMakeFiles/edit_cache.dir
+/home/derick/Desktop/rootnote/build/CMakeFiles/rebuild_cache.dir
+/home/derick/Desktop/rootnote/build/CMakeFiles/list_install_components.dir
+/home/derick/Desktop/rootnote/build/CMakeFiles/install.dir
+/home/derick/Desktop/rootnote/build/CMakeFiles/install/local.dir
+/home/derick/Desktop/rootnote/build/CMakeFiles/install/strip.dir
+/home/derick/Desktop/rootnote/build/CMakeFiles/rootnote_autogen_timestamp_deps.dir
+/home/derick/Desktop/rootnote/build/CMakeFiles/rootnote_autogen.dir
