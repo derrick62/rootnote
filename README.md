@@ -73,6 +73,8 @@ docs/         Product and architecture documentation
 ## Documentation
 
 - [Product brief](docs/product-brief.md)
+- [Design and interaction direction](docs/design-direction.md)
+- [Visual system](docs/visual-system.md)
 - [Architecture](docs/architecture.md)
 - [Development guide](docs/development.md)
 - [Packaging](packaging/README.md)

@@ -7,3 +7,4 @@ Icon=rootnote
 Terminal=false
 Categories=AudioVideo;Audio;Player;Music;
 MimeType=audio/mpeg;audio/flac;audio/ogg;audio/wav;audio/aac;
+StartupNotify=true

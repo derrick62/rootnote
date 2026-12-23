@@ -14,12 +14,13 @@ public:
 
     struct Track {
         int id = -1;
-        QString path, title, artist, album, genre;
+        QString path, title, artist, album, genre, artworkPath;
         int durationSeconds = 0;
     };
 
     bool open();
     int scanFolder(const QString &folder);
+    int importPaths(const QStringList &paths);
     QVector<Track> tracks() const;
 
 signals:

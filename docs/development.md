@@ -22,3 +22,19 @@ Keep public headers beside their implementation files. Prefer small classes with
 ## Code quality
 
 Build with warnings enabled. Before merging a feature, update the relevant documentation and add a focused test where the behavior is not obvious from the code.
+
+## Clean rebuild troubleshooting
+
+Qt's Meta-Object Compiler generates code for classes containing `Q_OBJECT`. After changing a Qt header, use a clean build if the linker reports an undefined vtable or `staticMetaObject`:
+
+```bash
+rm -rf /tmp/rootnote-build
+cmake -S . -B /tmp/rootnote-build -DCMAKE_BUILD_TYPE=Debug
+cmake --build /tmp/rootnote-build -j"$(nproc)"
+```
+
+Do not delete the source tree or the project's user data while troubleshooting. If multimedia or SQLite components are missing, install `qt6-multimedia-dev` and `libqt6sql6-sqlite`.
+
+## Definition of done
+
+A feature is complete when its code is separated into the correct layer, builds with warnings enabled, has a usable UI path, handles the obvious failure case, and has its behavior recorded in the product or development documentation.

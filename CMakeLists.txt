@@ -10,6 +10,8 @@ set(CMAKE_AUTOUIC ON)
 set(CMAKE_AUTORCC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Multimedia Sql)
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(TAGLIB REQUIRED taglib)
 
 add_executable(rootnote
     src/main.cpp
@@ -24,7 +26,8 @@ add_executable(rootnote
 )
 
 target_include_directories(rootnote PRIVATE src)
-target_link_libraries(rootnote PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Multimedia Qt6::Sql)
+target_include_directories(rootnote PRIVATE ${TAGLIB_INCLUDE_DIRS})
+target_link_libraries(rootnote PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Multimedia Qt6::Sql ${TAGLIB_LIBRARIES})
 
 if (MSVC)
     target_compile_options(rootnote PRIVATE /W4)

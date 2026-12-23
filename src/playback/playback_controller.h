@@ -2,6 +2,7 @@
 
 #include <QObject>
 #include <QUrl>
+#include <QImage>
 
 class QMediaPlayer;
 
@@ -17,10 +18,15 @@ public:
     void pause();
     void stop();
     void setSource(const QUrl &url);
+    void setVolume(int volume);
+    void seek(qint64 position);
 
 signals:
     void trackChanged(const QString &title);
     void positionChanged(qint64 position, qint64 duration);
+    void stateChanged(bool playing);
+    void finished();
+    void artworkChanged(const QImage &artwork);
 
 private:
     QMediaPlayer *player_ = nullptr;
