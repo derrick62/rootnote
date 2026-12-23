@@ -12,6 +12,12 @@
 
 int main(int argc, char *argv[])
 {
+    // Qt 6.11's native PipeWire audio backend can segfault in libpipewire-module-protocol-native
+    // when a Bluetooth sink disappears. Default to the PulseAudio backend (which works over
+    // pipewire-pulse as well) unless the user explicitly chose another backend.
+    if (!qEnvironmentVariableIsSet("QT_AUDIO_BACKEND"))
+        qputenv("QT_AUDIO_BACKEND", "pulseaudio");
+
     QApplication app(argc, argv);
     QApplication::setOrganizationName(QStringLiteral("Rootnote"));
     QApplication::setApplicationName(QStringLiteral("Rootnote"));
