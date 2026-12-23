@@ -261,7 +261,7 @@ void MainWindow::buildUi()
     play_ = button(Theme::Glyph::Play, tr("Play or pause (Space)"), header);
     play_->setIcon(Theme::icon(Theme::Glyph::Play, Theme::OnAccent));
     play_->setObjectName(QStringLiteral("play"));
-    play_->setFixedSize(36, 32);
+    play_->setFixedSize(46, 36);
     auto *next = button(Theme::Glyph::Next, tr("Next (Ctrl+Right)"), header);
     repeat_ = button(Theme::Glyph::Repeat, tr("Repeat"), header);
     repeat_->setCheckable(true);
@@ -350,6 +350,7 @@ void MainWindow::buildUi()
     barLayout->addWidget(albumMeta_);
     barLayout->addWidget(playAll);
     barLayout->addWidget(shuffleAll);
+    viewBar_->setMinimumHeight(44);
     viewBar_->hide();
     center->addWidget(viewBar_);
 
@@ -516,6 +517,15 @@ void MainWindow::buildUi()
     themeButton->setMenu(themes);
     themeButton->setPopupMode(QToolButton::InstantPopup);
     menu->addAction(tr("Show or hide playlist"), this, [this] { setCollapsed(!collapsed_); });
+    QAction *denseRows = menu->addAction(tr("Dense track list"));
+    denseRows->setCheckable(true);
+    auto setDense = [this](bool on) {
+        static_cast<TrackDelegate *>(view_->itemDelegate())->dense = on;
+        view_->doItemsLayout();
+        QSettings().setValue(QStringLiteral("ui/dense"), on);
+    };
+    connect(denseRows, &QAction::toggled, this, setDense);
+    denseRows->setChecked(QSettings().value(QStringLiteral("ui/dense"), false).toBool());
     QAction *motion = menu->addAction(tr("Reduce motion"));
     motion->setCheckable(true);
     reduceMotion_ = QSettings().value(QStringLiteral("ui/reduce-motion"), false).toBool();
@@ -683,7 +693,7 @@ void MainWindow::setCollapsed(bool collapsed)
         resize(width(), fullHeight_);
     }
     collapse_->setProperty("glyph", int(collapsed ? Theme::Glyph::Expand : Theme::Glyph::Collapse));
-    collapse_->setIcon(Theme::icon(collapsed ? Theme::Glyph::Expand : Theme::Glyph::Collapse, Theme::Text));
+    collapse_->setIcon(Theme::icon(collapsed ? Theme::Glyph::Expand : Theme::Glyph::Collapse, Theme::Muted));
     collapse_->setToolTip(collapsed ? tr("Show playlist (Ctrl+P)") : tr("Hide playlist (Ctrl+P)"));
 }
 
@@ -692,10 +702,16 @@ void MainWindow::applyTheme()
     setStyleSheet(Theme::styleSheet()
                   + QStringLiteral("QToolButton#pill, QToolButton#back { background: %1; border-radius: 6px; padding: 5px 14px; }"
                                    "QToolButton#back { margin: 4px 8px; padding: 5px 10px; text-align: left; }")
-                        .arg(QColor(Theme::Raised).name()));
+                        .arg(QColor(Theme::Raised).name())
+                  + QStringLiteral("QLabel#title { font-size: 18px; font-weight: 600; }"));
     for (QToolButton *b : findChildren<QToolButton *>())
         if (b->property("glyph").isValid())
             b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Text));
+    for (QToolButton *b : {mode_, collapse_})
+        b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Muted));
+    for (QToolButton *b : findChildren<QToolButton *>())
+        if (b->property("glyph").isValid() && b->property("glyph").toInt() == int(Theme::Glyph::Menu))
+            b->setIcon(Theme::icon(Theme::Glyph::Menu, Theme::Muted));
     play_->setIcon(Theme::icon(playback_->isPlaying() ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::OnAccent));
     updateModes();
     view_->viewport()->update();
@@ -843,6 +859,20 @@ QString MainWindow::currentGroup() const
     return groups_->currentItem() ? groups_->currentItem()->data(Qt::UserRole).toString() : QString();
 }
 
+// Artists are round and albums square, so the two grids read differently.
+static QPixmap rounded(const QPixmap &source)
+{
+    QPixmap out(source.size());
+    out.fill(Qt::transparent);
+    QPainter p(&out);
+    p.setRenderHint(QPainter::Antialiasing);
+    QPainterPath circle;
+    circle.addEllipse(out.rect());
+    p.setClipPath(circle);
+    p.drawPixmap(0, 0, source);
+    return out;
+}
+
 void MainWindow::reloadAlbums()
 {
     struct Album { QString key, name, artist, path; };
@@ -867,6 +897,7 @@ void MainWindow::reloadAlbums()
     QPixmap blank(132, 132);
     blank.fill(QColor(Theme::Raised));
     QPainter(&blank).drawPixmap(46, 46, Theme::icon(Theme::Glyph::Library, Theme::Muted).pixmap(40, 40));
+    if (source_ == Source::Artists) blank = rounded(blank);
     for (const Album &a : list) {
         if (!filter.isEmpty() && !QString(a.name + QLatin1Char(' ') + a.artist).contains(filter, Qt::CaseInsensitive))
             continue;
@@ -893,7 +924,8 @@ void MainWindow::loadNextCover()
     const QImage image = coverFor(coverQueue_.take(key));
     if (image.isNull()) return;
     const QImage filled = image.scaled(132, 132, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
-    const QIcon icon(QPixmap::fromImage(filled.copy((filled.width() - 132) / 2, (filled.height() - 132) / 2, 132, 132)));
+    const QPixmap square = QPixmap::fromImage(filled.copy((filled.width() - 132) / 2, (filled.height() - 132) / 2, 132, 132));
+    const QIcon icon(key.contains(QLatin1Char('\n')) ? square : rounded(square));
     covers_.insert(key, icon);
     for (int i = 0; i < albums_->count(); ++i)
         if (albums_->item(i)->data(Qt::UserRole).toString() == key) albums_->item(i)->setIcon(icon);
@@ -974,7 +1006,7 @@ void MainWindow::refreshTracks()
     else if (sidebar_->currentItem())
         viewTitle_->setText(sidebar_->currentItem()->text());
     saveAs_->setVisible(expanded_ && source_ == Source::Playlist && activePlaylist() == 0 && !unfiltered_.isEmpty());
-    const bool album = source_ == Source::Albums && !openAlbum_.isEmpty() && !unfiltered_.isEmpty();
+    const bool album = (source_ == Source::Albums || source_ == Source::Artists) && !openAlbum_.isEmpty() && !unfiltered_.isEmpty();
     albumCover_->setVisible(false);
     albumMeta_->setVisible(album);
     if (album) {
@@ -987,9 +1019,18 @@ void MainWindow::refreshTracks()
         }
         albumMeta_->setText(tr("%1 · %2 tracks · %3").arg(by).arg(unfiltered_.size()).arg(formatTime(total * 1000))
                             + (first.year > 0 ? QStringLiteral(" · %1").arg(first.year) : QString()));
+        const bool artist = source_ == Source::Artists;
+        if (artist) {
+            QStringList names;
+            for (const Track &t : unfiltered_) names << t.album.toCaseFolded();
+            names.removeDuplicates();
+            albumMeta_->setText(tr("Albums: %1 · Tracks: %2 · %3").arg(names.size()).arg(unfiltered_.size()).arg(formatTime(total * 1000)));
+        }
         const QImage cover = coverFor(first.path);
         if (!cover.isNull()) {
-            albumCover_->setPixmap(QPixmap::fromImage(cover.scaled(144, 144, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+            const QPixmap picture = QPixmap::fromImage(
+                cover.scaled(144, 144, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation).copy(0, 0, 144, 144));
+            albumCover_->setPixmap(artist ? rounded(picture) : picture);
             albumCover_->setVisible(true);
         }
     }

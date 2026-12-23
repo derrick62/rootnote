@@ -133,6 +133,17 @@ void TrackDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const
     const QRect body(number.right() + 10, r.top(), time.left() - number.right() - 20, r.height());
     QString title = index.data(TrackModel::TitleRole).toString();
     if (index.data(TrackModel::FavoriteRole).toBool()) title.prepend(QStringLiteral("★ "));
+    if (dense) {
+        const int split = body.width() * 6 / 10;
+        p->setPen(main);
+        p->drawText(body.adjusted(0, 0, split - body.width(), 0), Qt::AlignVCenter,
+                    p->fontMetrics().elidedText(title, Qt::ElideRight, split - 8));
+        p->setPen(side);
+        p->drawText(body.adjusted(split, 0, 0, 0), Qt::AlignVCenter,
+                    p->fontMetrics().elidedText(index.data(TrackModel::ArtistRole).toString(), Qt::ElideRight, body.width() - split));
+        p->restore();
+        return;
+    }
     const int half = body.height() / 2;
     p->setPen(main);
     p->drawText(body.adjusted(0, 3, 0, -half), Qt::AlignVCenter,
