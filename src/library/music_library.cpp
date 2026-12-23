@@ -2,81 +2,322 @@
 
 #include <QDir>
 #include <QDirIterator>
+#include <QFile>
 #include <QFileInfo>
-#include <QStandardPaths>
+#include <QHash>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QSqlRecord>
 #include <QStandardPaths>
+#include <QThread>
+#include <QUuid>
+
+#include <memory>
 #include <taglib/fileref.h>
 #include <taglib/tag.h>
 
+namespace Rootnote {
 namespace {
-const QStringList audioExtensions = {QStringLiteral("mp3"), QStringLiteral("flac"), QStringLiteral("ogg"), QStringLiteral("wav"), QStringLiteral("m4a"), QStringLiteral("aac")};
+
+const QStringList audioExtensions = {QStringLiteral("mp3"), QStringLiteral("flac"), QStringLiteral("ogg"),
+                                     QStringLiteral("wav"), QStringLiteral("m4a"), QStringLiteral("aac")};
+
+const QString columns = QStringLiteral("id, path, title, artist, album, genre, duration_seconds, favorite");
+
+struct ScanResult {
+    QVector<int> ids;
+    int added = 0;
+    QString error;
+};
+
+Track readRow(const QSqlQuery &q)
+{
+    return {q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString(),
+            q.value(4).toString(), q.value(5).toString(), q.value(6).toInt(), q.value(7).toBool()};
 }
 
-namespace Rootnote {
+QString text(const TagLib::String &value) { return QString::fromStdString(value.to8Bit(true)).trimmed(); }
+
+// Upsert keyed on path, so a rescan never changes a track's id.
+int storeTrack(QSqlDatabase &db, const QString &path, ScanResult &result)
+{
+    const QFileInfo info(path);
+    TagLib::FileRef file(QFile::encodeName(path).constData());
+    const TagLib::Tag *tag = file.isNull() ? nullptr : file.tag();
+    QString title = tag ? text(tag->title()) : QString();
+    QString artist = tag ? text(tag->artist()) : QString();
+    QString album = tag ? text(tag->album()) : QString();
+    const QString genre = tag ? text(tag->genre()) : QString();
+    if (title.isEmpty()) title = info.completeBaseName();
+    if (artist.isEmpty()) artist = QStringLiteral("Unknown artist");
+    if (album.isEmpty()) album = QStringLiteral("Unknown album");
+    const int seconds = !file.isNull() && file.audioProperties() ? file.audioProperties()->lengthInSeconds() : 0;
+
+    QSqlQuery find(db);
+    find.prepare(QStringLiteral("SELECT id FROM tracks WHERE path = ?"));
+    find.addBindValue(path);
+    const bool existed = find.exec() && find.next();
+    const int oldId = existed ? find.value(0).toInt() : -1;
+    find.finish();
+
+    QSqlQuery upsert(db);
+    upsert.prepare(QStringLiteral(
+        "INSERT INTO tracks(path, title, artist, album, genre, duration_seconds, added_at) "
+        "VALUES(?, ?, ?, ?, ?, ?, strftime('%s','now')) "
+        "ON CONFLICT(path) DO UPDATE SET title=excluded.title, artist=excluded.artist, "
+        "album=excluded.album, genre=excluded.genre, duration_seconds=excluded.duration_seconds"));
+    for (const QVariant &v : {QVariant(path), QVariant(title), QVariant(artist), QVariant(album), QVariant(genre), QVariant(seconds)})
+        upsert.addBindValue(v);
+    if (!upsert.exec()) {
+        result.error = upsert.lastError().text();
+        return -1;
+    }
+    if (existed) return oldId;
+    ++result.added;
+    return upsert.lastInsertId().toInt();
+}
+
+QStringList expand(const QStringList &paths)
+{
+    QStringList files;
+    for (const QString &path : paths) {
+        const QFileInfo info(path);
+        if (info.isDir()) {
+            QStringList found;
+            QDirIterator it(info.absoluteFilePath(), QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                const QString file = it.next();
+                if (audioExtensions.contains(it.fileInfo().suffix().toLower())) found << file;
+            }
+            found.sort(Qt::CaseInsensitive);
+            files << found;
+        } else if (info.isFile() && audioExtensions.contains(info.suffix().toLower())) {
+            files << info.absoluteFilePath();
+        }
+    }
+    return files;
+}
+
+void scan(const QString &databasePath, const QStringList &paths, ScanResult &result)
+{
+    const QString name = QUuid::createUuid().toString();
+    {
+        QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), name);
+        db.setDatabaseName(databasePath);
+        db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=5000"));
+        if (!db.open()) {
+            result.error = db.lastError().text();
+        } else {
+            const QStringList files = expand(paths);
+            // Small batches keep the interface's own writes from waiting long.
+            for (int start = 0; start < files.size(); start += 100) {
+                if (QThread::currentThread()->isInterruptionRequested()) break;
+                db.transaction();
+                for (int i = start; i < qMin(start + 100, int(files.size())); ++i) {
+                    const int id = storeTrack(db, files.at(i), result);
+                    if (id >= 0) result.ids << id;
+                }
+                if (!db.commit()) result.error = db.lastError().text();
+            }
+        }
+    }
+    QSqlDatabase::removeDatabase(name);
+}
+
+} // namespace
 
 MusicLibrary::MusicLibrary(QObject *parent)
-    : QObject(parent)
+    : QObject(parent), connection_(QUuid::createUuid().toString())
 {
 }
 
-QString MusicLibrary::databasePath() const { return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/rootnote.db"); }
-
-bool MusicLibrary::open()
+MusicLibrary::~MusicLibrary()
 {
-    QDir().mkpath(QFileInfo(databasePath()).absolutePath());
-    auto db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("rootnote-library"));
-    db.setDatabaseName(databasePath());
-    if (!db.open()) { emit errorOccurred(db.lastError().text()); return false; }
-    QSqlQuery query(db);
-    return query.exec(QStringLiteral("CREATE TABLE IF NOT EXISTS tracks (id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, title TEXT, artist TEXT, album TEXT, genre TEXT, duration_seconds INTEGER DEFAULT 0)"));
+    jobs_.clear();
+    if (worker_) {
+        worker_->requestInterruption();
+        worker_->wait();
+        delete worker_;
+    }
+    QSqlDatabase::database(connection_, false).close();
+    QSqlDatabase::removeDatabase(connection_);
 }
 
-bool MusicLibrary::addFile(const QString &path)
+bool MusicLibrary::open(const QString &databasePath)
 {
-    QSqlQuery query(QSqlDatabase::database(QStringLiteral("rootnote-library")));
-    query.prepare(QStringLiteral("INSERT OR REPLACE INTO tracks(path, title, artist, album, genre) VALUES(?, ?, ?, ?, ?)"));
-    const QFileInfo info(path);
-    TagLib::FileRef file(path.toUtf8().constData());
-    const auto *tag = file.tag();
-    const QString title = tag && !tag->title().isEmpty() ? QString::fromStdString(tag->title().to8Bit(true)) : info.completeBaseName();
-    const QString artist = tag && !tag->artist().isEmpty() ? QString::fromStdString(tag->artist().to8Bit(true)) : QStringLiteral("Unknown artist");
-    const QString album = tag && !tag->album().isEmpty() ? QString::fromStdString(tag->album().to8Bit(true)) : QStringLiteral("Unknown album");
-    const QString genre = tag ? QString::fromStdString(tag->genre().to8Bit(true)) : QString();
-    query.addBindValue(path); query.addBindValue(title); query.addBindValue(artist); query.addBindValue(album); query.addBindValue(genre);
-    return query.exec() && query.numRowsAffected() > 0;
-}
+    databasePath_ = databasePath.isEmpty()
+        ? QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + QStringLiteral("/rootnote.db")
+        : databasePath;
+    QDir().mkpath(QFileInfo(databasePath_).absolutePath());
 
-int MusicLibrary::scanFolder(const QString &folder)
-{
-    int added = 0; QDirIterator iterator(folder, QDir::Files, QDirIterator::Subdirectories);
-    while (iterator.hasNext()) { const QString path = iterator.next(); if (audioExtensions.contains(QFileInfo(path).suffix().toLower()) && addFile(path)) ++added; }
-    emit scanCompleted(added); return added;
+    QSqlDatabase db = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), connection_);
+    db.setDatabaseName(databasePath_);
+    db.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=5000"));
+    if (!db.open()) {
+        emit errorOccurred(db.lastError().text());
+        return false;
+    }
+
+    QSqlQuery q(db);
+    q.exec(QStringLiteral("PRAGMA journal_mode=WAL"));
+    const QStringList schema = {
+        QStringLiteral("CREATE TABLE IF NOT EXISTS tracks (id INTEGER PRIMARY KEY, path TEXT UNIQUE NOT NULL, "
+                       "title TEXT, artist TEXT, album TEXT, genre TEXT, duration_seconds INTEGER DEFAULT 0)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS playlist_items (playlist_id INTEGER NOT NULL, "
+                       "position INTEGER NOT NULL, track_id INTEGER NOT NULL, PRIMARY KEY (playlist_id, position))")};
+    for (const QString &sql : schema) {
+        if (!q.exec(sql)) {
+            emit errorOccurred(q.lastError().text());
+            return false;
+        }
+    }
+
+    // Upgrade databases created by the earlier version.
+    const QSqlRecord record = db.record(QStringLiteral("tracks"));
+    if (!record.contains(QStringLiteral("favorite")))
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0"));
+    if (!record.contains(QStringLiteral("added_at")))
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"));
+
+    if (playlists().isEmpty()) createPlaylist(QStringLiteral("Main"));
+    return true;
 }
 
 int MusicLibrary::importPaths(const QStringList &paths)
 {
-    int added = 0;
-    for (const QString &path : paths) {
-        const QFileInfo info(path);
-        if (info.isDir()) {
-            added += scanFolder(path);
-        } else if (info.isFile() && audioExtensions.contains(info.suffix().toLower()) && addFile(path)) {
-            ++added;
-        }
-    }
-    emit scanCompleted(added);
-    return added;
+    const int id = nextJobId_++;
+    jobs_.push_back({id, paths});
+    startNextJob();
+    return id;
 }
 
-QVector<MusicLibrary::Track> MusicLibrary::tracks() const
+void MusicLibrary::startNextJob()
 {
-    QVector<Track> result; QSqlQuery query(QSqlDatabase::database(QStringLiteral("rootnote-library")));
-    query.exec(QStringLiteral("SELECT id, path, title, artist, album, genre, duration_seconds FROM tracks ORDER BY artist, album, title"));
-    while (query.next()) result.push_back({query.value(0).toInt(), query.value(1).toString(), query.value(2).toString(), query.value(3).toString(), query.value(4).toString(), query.value(5).toString(), QString(), query.value(6).toInt()});
-    return result;
+    if (worker_ || jobs_.isEmpty()) return;
+    const Job job = jobs_.takeFirst();
+    auto result = std::make_shared<ScanResult>();
+    const QString path = databasePath_;
+    worker_ = QThread::create([path, job, result] { scan(path, job.paths, *result); });
+    connect(worker_, &QThread::finished, this, [this, job, result] {
+        worker_->deleteLater();
+        worker_ = nullptr;
+        if (!result->error.isEmpty()) emit errorOccurred(result->error);
+        emit importFinished(job.id, result->ids, result->added);
+        startNextJob();
+    });
+    worker_->start();
+}
+
+QVector<Track> MusicLibrary::tracks() const
+{
+    QVector<Track> out;
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.exec(QStringLiteral("SELECT %1 FROM tracks ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, path").arg(columns));
+    while (q.next()) out << readRow(q);
+    return out;
+}
+
+QVector<Track> MusicLibrary::recentTracks(int limit) const
+{
+    QVector<Track> out;
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.exec(QStringLiteral("SELECT %1 FROM tracks ORDER BY added_at DESC, id DESC LIMIT %2").arg(columns).arg(limit));
+    while (q.next()) out << readRow(q);
+    return out;
+}
+
+QVector<Track> MusicLibrary::tracksByIds(const QVector<int> &ids) const
+{
+    QHash<int, Track> byId;
+    for (const Track &t : tracks()) byId.insert(t.id, t);
+    QVector<Track> out;
+    for (int id : ids)
+        if (byId.contains(id)) out << byId.value(id);
+    return out;
+}
+
+void MusicLibrary::setFavorite(int trackId, bool favorite)
+{
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.prepare(QStringLiteral("UPDATE tracks SET favorite = ? WHERE id = ?"));
+    q.addBindValue(favorite ? 1 : 0);
+    q.addBindValue(trackId);
+    if (!q.exec()) emit errorOccurred(q.lastError().text());
+}
+
+QVector<Playlist> MusicLibrary::playlists() const
+{
+    QVector<Playlist> out;
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.exec(QStringLiteral("SELECT id, name FROM playlists ORDER BY id"));
+    while (q.next()) out.push_back({q.value(0).toInt(), q.value(1).toString()});
+    return out;
+}
+
+int MusicLibrary::createPlaylist(const QString &name)
+{
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.prepare(QStringLiteral("INSERT INTO playlists(name) VALUES(?)"));
+    q.addBindValue(name);
+    if (!q.exec()) {
+        emit errorOccurred(q.lastError().text());
+        return -1;
+    }
+    return q.lastInsertId().toInt();
+}
+
+void MusicLibrary::renamePlaylist(int id, const QString &name)
+{
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.prepare(QStringLiteral("UPDATE playlists SET name = ? WHERE id = ?"));
+    q.addBindValue(name);
+    q.addBindValue(id);
+    if (!q.exec()) emit errorOccurred(q.lastError().text());
+}
+
+void MusicLibrary::deletePlaylist(int id)
+{
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    for (const QString &sql : {QStringLiteral("DELETE FROM playlist_items WHERE playlist_id = ?"),
+                               QStringLiteral("DELETE FROM playlists WHERE id = ?")}) {
+        q.prepare(sql);
+        q.addBindValue(id);
+        if (!q.exec()) emit errorOccurred(q.lastError().text());
+    }
+}
+
+QVector<int> MusicLibrary::playlistTrackIds(int playlistId) const
+{
+    QVector<int> ids;
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.prepare(QStringLiteral("SELECT track_id FROM playlist_items WHERE playlist_id = ? ORDER BY position"));
+    q.addBindValue(playlistId);
+    q.exec();
+    while (q.next()) ids << q.value(0).toInt();
+    return ids;
+}
+
+bool MusicLibrary::setPlaylistTracks(int playlistId, const QVector<int> &trackIds)
+{
+    QSqlDatabase db = QSqlDatabase::database(connection_);
+    db.transaction();
+    QSqlQuery q(db);
+    q.prepare(QStringLiteral("DELETE FROM playlist_items WHERE playlist_id = ?"));
+    q.addBindValue(playlistId);
+    bool ok = q.exec();
+    q.prepare(QStringLiteral("INSERT INTO playlist_items(playlist_id, position, track_id) VALUES(?, ?, ?)"));
+    for (int i = 0; ok && i < trackIds.size(); ++i) {
+        q.bindValue(0, playlistId);
+        q.bindValue(1, i);
+        q.bindValue(2, trackIds.at(i));
+        ok = q.exec();
+    }
+    if (ok && db.commit()) return true;
+    emit errorOccurred(db.lastError().text());
+    db.rollback();
+    return false;
 }
 
 } // namespace Rootnote

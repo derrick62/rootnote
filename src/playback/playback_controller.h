@@ -1,35 +1,88 @@
 #pragma once
 
-#include <QObject>
-#include <QUrl>
-#include <QImage>
+#include "library/music_library.h"
 
+#include <QImage>
+#include <QObject>
+#include <QSet>
+#include <QUrl>
+#include <QVector>
+
+class QAudioOutput;
 class QMediaPlayer;
 
 namespace Rootnote {
 
+// The single source of truth for what is playing and what plays next.
 class PlaybackController final : public QObject {
     Q_OBJECT
 
 public:
+    enum class Repeat { Off, All, One };
+
     explicit PlaybackController(QObject *parent = nullptr);
 
-    void play();
+    void playFrom(const QVector<Track> &list, int index, const QString &contextKey);
+    void restore(const QVector<Track> &list, int index, const QString &contextKey, qint64 position);
+    void updateContext(const QVector<Track> &list); // after the playing list is edited
+
+    void togglePlay();
     void pause();
-    void stop();
-    void setSource(const QUrl &url);
-    void setVolume(int volume);
+    void next();
+    void previous();
     void seek(qint64 position);
+    void setVolume(int volume);
+    void setShuffle(bool on);
+    void setRepeat(Repeat mode);
+
+    void enqueue(const Track &track);
+    void playNext(const Track &track);
+    void removeQueued(int row);
+    void clearQueue();
+    void setQueue(const QVector<Track> &queue);
+
+    bool hasTrack() const { return current_.id >= 0; }
+    bool isPlaying() const;
+    const Track &current() const { return current_; }
+    int currentIndex() const { return onList_ ? index_ : -1; }
+    QString contextKey() const { return contextKey_; }
+    const QVector<Track> &queue() const { return queue_; }
+    bool shuffle() const { return shuffle_; }
+    Repeat repeat() const { return repeat_; }
+    int volume() const { return volume_; }
+    qint64 position() const;
 
 signals:
-    void trackChanged(const QString &title);
+    void currentChanged();
+    void queueChanged();
+    void modesChanged();
     void positionChanged(qint64 position, qint64 duration);
     void stateChanged(bool playing);
-    void finished();
     void artworkChanged(const QImage &artwork);
+    void errorOccurred(const QString &message);
 
 private:
+    void load(const Track &track, bool autoplay);
+    void playIndex(int index);
+    int followingIndex();
+    void handleEnd();
+    void handleError(const QString &message);
+
     QMediaPlayer *player_ = nullptr;
+    QAudioOutput *output_ = nullptr;
+    QVector<Track> context_, queue_;
+    QString contextKey_;
+    Track current_;
+    int index_ = -1;
+    bool onList_ = false;        // false while a queued track plays
+    bool shuffle_ = false;
+    Repeat repeat_ = Repeat::Off;
+    int volume_ = 80;
+    int failures_ = 0;
+    bool autoplay_ = false;       // a failed load only skips if we meant to play
+    qint64 pendingSeek_ = 0;
+    QSet<int> played_;           // shuffle: ids heard this round
+    QVector<int> history_;       // list indexes, for Previous
 };
 
 } // namespace Rootnote

@@ -2,9 +2,10 @@
 Type=Application
 Name=Rootnote
 Comment=Local-first music player
-Exec=rootnote %U
+Exec=rootnote %F
 Icon=rootnote
 Terminal=false
 Categories=AudioVideo;Audio;Player;Music;
-MimeType=audio/mpeg;audio/flac;audio/ogg;audio/wav;audio/aac;
+MimeType=audio/mpeg;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/wav;audio/x-wav;audio/aac;audio/mp4;audio/x-m4a;
 StartupNotify=true
+StartupWMClass=rootnote

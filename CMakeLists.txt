@@ -1,39 +1,32 @@
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.19)
+project(Rootnote LANGUAGES CXX)
 
-project(rootnote VERSION 0.1.0 LANGUAGES CXX)
-
-set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTOUIC ON)
-set(CMAKE_AUTORCC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Widgets Multimedia Sql)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia Sql Network Test)
 find_package(PkgConfig REQUIRED)
-pkg_check_modules(TAGLIB REQUIRED taglib)
+pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
 
-add_executable(rootnote
-    src/main.cpp
-    src/app/application.cpp
-    src/app/application.h
-    src/ui/main_window.cpp
-    src/ui/main_window.h
-    src/playback/playback_controller.cpp
-    src/playback/playback_controller.h
+add_library(rootnote_core STATIC
     src/library/music_library.cpp
-    src/library/music_library.h
-)
+    src/playback/playback_controller.cpp
+    src/ui/track_view.cpp
+    src/ui/main_window.cpp)
+target_include_directories(rootnote_core PUBLIC src)
+target_link_libraries(rootnote_core PUBLIC Qt6::Widgets Qt6::Multimedia Qt6::Sql Qt6::Network PkgConfig::TAGLIB)
 
-target_include_directories(rootnote PRIVATE src)
-target_include_directories(rootnote PRIVATE ${TAGLIB_INCLUDE_DIRS})
-target_link_libraries(rootnote PRIVATE Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Multimedia Qt6::Sql ${TAGLIB_LIBRARIES})
+add_executable(rootnote src/main.cpp)
+target_link_libraries(rootnote PRIVATE rootnote_core)
 
-if (MSVC)
-    target_compile_options(rootnote PRIVATE /W4)
-else()
-    target_compile_options(rootnote PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+enable_testing()
+add_executable(rootnote_tests tests/test_core.cpp)
+target_link_libraries(rootnote_tests PRIVATE rootnote_core Qt6::Test)
+add_test(NAME core COMMAND rootnote_tests)
+set_tests_properties(core PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-install(TARGETS rootnote RUNTIME DESTINATION bin)
-install(FILES packaging/rootnote.desktop DESTINATION share/applications)
+include(GNUInstallDirs)
+install(TARGETS rootnote RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES packaging/rootnote.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES packaging/rootnote.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)

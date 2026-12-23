@@ -1,0 +1,261 @@
+#include "ui/track_view.h"
+#include "ui/theme.h"
+
+#include <QDrag>
+#include <QDropEvent>
+#include <QFileInfo>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QStyle>
+#include <QUrl>
+
+#include <algorithm>
+
+namespace Rootnote {
+
+QString formatTime(qint64 milliseconds)
+{
+    const qint64 s = milliseconds / 1000;
+    if (s >= 3600)
+        return QStringLiteral("%1 h %2 min").arg(s / 3600).arg(s % 3600 / 60);
+    return QStringLiteral("%1:%2").arg(s / 60).arg(s % 60, 2, 10, QChar('0'));
+}
+
+QStringList localPaths(const QMimeData *mime)
+{
+    QStringList paths;
+    for (const QUrl &url : mime->urls())
+        if (url.isLocalFile()) paths << url.toLocalFile();
+    return paths;
+}
+
+QVector<int> draggedIds(const QMimeData *mime)
+{
+    QVector<int> ids;
+    for (const QByteArray &part : mime->data(idsMime).split(','))
+        if (!part.isEmpty()) ids << part.toInt();
+    return ids;
+}
+
+void TrackModel::setTracks(const QVector<Track> &tracks)
+{
+    beginResetModel();
+    tracks_ = tracks;
+    missing_.clear();
+    for (const Track &t : tracks_) missing_ << !QFileInfo::exists(t.path);
+    playing_ = -1;
+    endResetModel();
+}
+
+void TrackModel::setPlayingRow(int row)
+{
+    playing_ = row;
+    if (!tracks_.isEmpty()) emit dataChanged(index(0), index(tracks_.size() - 1));
+}
+
+QVariant TrackModel::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() >= tracks_.size()) return {};
+    const Track &t = tracks_.at(index.row());
+    switch (role) {
+    case Qt::DisplayRole:
+    case TitleRole: return t.title;
+    case ArtistRole: return t.artist;
+    case DurationRole: return t.durationSeconds > 0 ? formatTime(t.durationSeconds * 1000LL) : QStringLiteral("--:--");
+    case PlayingRole: return index.row() == playing_;
+    case MissingRole: return missing_.at(index.row());
+    case FavoriteRole: return t.favorite;
+    case Qt::ToolTipRole:
+        return missing_.at(index.row()) ? tr("File not found: %1").arg(t.path)
+                                        : QStringLiteral("%1\n%2 · %3").arg(t.title, t.artist, t.album);
+    }
+    return {};
+}
+
+Qt::ItemFlags TrackModel::flags(const QModelIndex &index) const
+{
+    if (!index.isValid()) return Qt::NoItemFlags;
+    return Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDragEnabled;
+}
+
+QMimeData *TrackModel::mimeData(const QModelIndexList &indexes) const
+{
+    QVector<int> rows;
+    for (const QModelIndex &i : indexes) rows << i.row();
+    std::sort(rows.begin(), rows.end());
+    QByteArray rowData, idData;
+    for (int row : rows) {
+        rowData += QByteArray::number(row) + ',';
+        idData += QByteArray::number(tracks_.at(row).id) + ',';
+    }
+    auto *mime = new QMimeData;
+    mime->setData(rowsMime, rowData);
+    mime->setData(idsMime, idData);
+    return mime;
+}
+
+void TrackDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const
+{
+    p->save();
+    const QRect r = option.rect;
+    const bool playing = index.data(TrackModel::PlayingRole).toBool();
+    const bool selected = option.state & QStyle::State_Selected;
+    const bool missing = index.data(TrackModel::MissingRole).toBool();
+
+    // Playing, selected and hover each look different.
+    if (playing) p->fillRect(r, QColor(Theme::PlayingRow));
+    else if (selected) p->fillRect(r, QColor(Theme::Raised));
+    else if (option.state & QStyle::State_MouseOver) p->fillRect(r, QColor(Theme::Surface));
+    if (selected) p->fillRect(QRect(r.left(), r.top(), 3, r.height()), QColor(Theme::Accent));
+
+    const QColor main(missing ? Theme::Muted : playing ? Theme::Highlight : Theme::Text);
+    const QColor side(missing ? Theme::Muted : Theme::Secondary);
+
+    const QRect number(r.left() + 8, r.top(), 34, r.height());
+    p->setPen(playing ? QColor(Theme::Highlight) : QColor(Theme::Muted));
+    if (playing) Theme::icon(Theme::Glyph::Play, Theme::Highlight).paint(p, number.adjusted(12, 8, 0, -8));
+    else p->drawText(number, Qt::AlignVCenter | Qt::AlignRight, QString::number(index.row() + 1));
+
+    const QRect time(r.right() - 62, r.top(), 52, r.height());
+    p->setPen(side);
+    p->drawText(time, Qt::AlignVCenter | Qt::AlignRight, index.data(TrackModel::DurationRole).toString());
+
+    const QRect body(number.right() + 10, r.top(), time.left() - number.right() - 20, r.height());
+    QString title = index.data(TrackModel::TitleRole).toString();
+    if (index.data(TrackModel::FavoriteRole).toBool()) title.prepend(QStringLiteral("★ "));
+    const int titleWidth = body.width() * 6 / 10;
+    p->setPen(main);
+    p->drawText(body.adjusted(0, 0, titleWidth - body.width(), 0), Qt::AlignVCenter,
+                p->fontMetrics().elidedText(title, Qt::ElideRight, titleWidth - 8));
+    p->setPen(side);
+    p->drawText(body.adjusted(titleWidth, 0, 0, 0), Qt::AlignVCenter,
+                p->fontMetrics().elidedText(index.data(TrackModel::ArtistRole).toString(), Qt::ElideRight, body.width() - titleWidth));
+    p->restore();
+}
+
+TrackView::TrackView(QWidget *parent) : QListView(parent)
+{
+    setSelectionMode(QAbstractItemView::ExtendedSelection);
+    setDragEnabled(true);
+    setAcceptDrops(true);
+    setUniformItemSizes(true);
+    setMouseTracking(true);
+    setContextMenuPolicy(Qt::CustomContextMenu);
+    setItemDelegate(new TrackDelegate(this));
+}
+
+void TrackView::setPlaceholder(const QString &text)
+{
+    placeholder_ = text;
+    viewport()->update();
+}
+
+void TrackView::startDrag(Qt::DropActions)
+{
+    const QModelIndexList selected = selectionModel()->selectedIndexes();
+    if (selected.isEmpty()) return;
+    auto *drag = new QDrag(this);
+    drag->setMimeData(model()->mimeData(selected));
+    drag->exec(Qt::CopyAction); // the window decides what a drop means
+}
+
+bool TrackView::accepts(const QDropEvent *event) const
+{
+    const QMimeData *mime = event->mimeData();
+    if (mime->hasUrls()) return true;
+    return editable_ && mime->hasFormat(idsMime);
+}
+
+void TrackView::dragEnterEvent(QDragEnterEvent *event)
+{
+    if (accepts(event)) event->acceptProposedAction();
+}
+
+int TrackView::rowAt(const QPoint &pos) const
+{
+    const QModelIndex i = indexAt(pos);
+    if (!i.isValid()) return model()->rowCount();
+    return pos.y() > visualRect(i).center().y() ? i.row() + 1 : i.row();
+}
+
+void TrackView::dragMoveEvent(QDragMoveEvent *event)
+{
+    if (!accepts(event)) return;
+    dropRow_ = editable_ ? rowAt(event->position().toPoint()) : -1;
+    event->acceptProposedAction();
+    viewport()->update();
+}
+
+void TrackView::dragLeaveEvent(QDragLeaveEvent *)
+{
+    dropRow_ = -1;
+    viewport()->update();
+}
+
+void TrackView::dropEvent(QDropEvent *event)
+{
+    const int row = editable_ ? rowAt(event->position().toPoint()) : -1;
+    dropRow_ = -1;
+    viewport()->update();
+    if (!accepts(event)) return;
+    event->acceptProposedAction();
+    if (event->source() == this && event->mimeData()->hasFormat(rowsMime)) {
+        QVector<int> rows;
+        for (const QByteArray &part : event->mimeData()->data(rowsMime).split(','))
+            if (!part.isEmpty()) rows << part.toInt();
+        emit rowsMoved(rows, row);
+    } else if (event->mimeData()->hasUrls()) {
+        emit filesDropped(localPaths(event->mimeData()), row);
+    } else {
+        emit idsDropped(draggedIds(event->mimeData()), row);
+    }
+}
+
+void TrackView::paintEvent(QPaintEvent *event)
+{
+    QListView::paintEvent(event);
+    QPainter p(viewport());
+    if (model() && model()->rowCount() == 0) {
+        p.setPen(QColor(Theme::Secondary));
+        p.drawText(viewport()->rect().adjusted(24, 24, -24, -24), Qt::AlignCenter | Qt::TextWordWrap, placeholder_);
+    }
+    if (dropRow_ >= 0) {
+        int y = 0;
+        if (model()->rowCount() > 0) {
+            y = dropRow_ < model()->rowCount() ? visualRect(model()->index(dropRow_, 0)).top()
+                                               : visualRect(model()->index(dropRow_ - 1, 0)).bottom();
+        }
+        p.fillRect(0, qMax(0, y - 1), viewport()->width(), 2, QColor(Theme::Accent));
+    }
+}
+
+void PlaylistTabs::dragEnterEvent(QDragEnterEvent *event)
+{
+    if (event->mimeData()->hasUrls() || event->mimeData()->hasFormat(idsMime)) event->acceptProposedAction();
+}
+
+void PlaylistTabs::dragMoveEvent(QDragMoveEvent *event)
+{
+    if (tabAt(event->position().toPoint()) >= 0) event->acceptProposedAction();
+    else event->ignore();
+}
+
+void PlaylistTabs::dropEvent(QDropEvent *event)
+{
+    const int tab = tabAt(event->position().toPoint());
+    if (tab < 0) return;
+    event->acceptProposedAction();
+    if (event->mimeData()->hasUrls()) emit filesDroppedOnTab(tab, localPaths(event->mimeData()));
+    else emit idsDroppedOnTab(tab, draggedIds(event->mimeData()));
+}
+
+void SeekSlider::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::LeftButton) {
+        setValue(QStyle::sliderValueFromPosition(minimum(), maximum(), int(event->position().x()), width()));
+    }
+    QSlider::mousePressEvent(event); // the handle is now under the cursor, so dragging works
+}
+
+} // namespace Rootnote
