@@ -113,10 +113,18 @@ void TrackDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const
     const bool missing = index.data(TrackModel::MissingRole).toBool();
 
     // Playing, selected and hover each look different.
-    if (playing) p->fillRect(r, QColor(Theme::PlayingRow));
-    else if (selected) p->fillRect(r, QColor(Theme::Raised));
-    else if (option.state & QStyle::State_MouseOver) p->fillRect(r, QColor(Theme::Surface));
-    if (selected) p->fillRect(QRect(r.left(), r.top(), 3, r.height()), QColor(Theme::Accent));
+    p->setRenderHint(QPainter::Antialiasing, true);
+    const QRectF rowRect = QRectF(r).adjusted(4, 1, -4, -1);
+    if (playing || selected || (option.state & QStyle::State_MouseOver)) {
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(playing ? Theme::PlayingRow : selected ? Theme::Raised : Theme::Surface));
+        p->drawRoundedRect(rowRect, 6, 6);
+    }
+    if (selected) {
+        p->setPen(Qt::NoPen);
+        p->setBrush(QColor(Theme::Accent));
+        p->drawRoundedRect(QRectF(rowRect.left() + 1, rowRect.top() + 5, 3, rowRect.height() - 10), 1.5, 1.5);
+    }
 
     const QColor main(missing ? Theme::Muted : playing ? Theme::Highlight : Theme::Text);
     const QColor side(missing ? Theme::Muted : Theme::Secondary);

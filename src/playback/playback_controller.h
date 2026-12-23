@@ -10,6 +10,7 @@
 
 class QAudioOutput;
 class QMediaPlayer;
+class QTimer;
 
 namespace Rootnote {
 
@@ -66,6 +67,7 @@ signals:
 
 private:
     void handleOutputsChanged();
+    void applyOutputChange();
     void load(const Track &track, bool autoplay);
     void playIndex(int index);
     int followingIndex();
@@ -74,6 +76,7 @@ private:
 
     QMediaPlayer *player_ = nullptr;
     QAudioOutput *output_ = nullptr;
+    QTimer *outputTimer_ = nullptr;
     QVector<Track> context_, queue_;
     QString contextKey_;
     Track current_;
@@ -85,6 +88,7 @@ private:
     int failures_ = 0;
     bool autoplay_ = false;       // a failed load only skips if we meant to play
     bool audioOutputAvailable_ = true;
+    bool pendingOutputLost_ = false;
     qint64 pendingSeek_ = 0;
     QSet<int> played_;           // shuffle: ids heard this round
     QVector<int> history_;       // list indexes, for Previous

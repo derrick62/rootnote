@@ -26,6 +26,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPropertyAnimation>
@@ -36,8 +37,10 @@
 #include <QShortcut>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <algorithm>
 
@@ -88,6 +91,9 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), library_(new MusicLibrary(this)), playback_(new PlaybackController(this))
 {
     setWindowTitle(QStringLiteral("Rootnote"));
+    setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+    setAttribute(Qt::WA_TranslucentBackground);
+    setMouseTracking(true);
     setAcceptDrops(true);
     setMinimumSize(520, 360);
     resize(720, 480);
@@ -193,17 +199,67 @@ MainWindow::MainWindow(QWidget *parent)
 
 void MainWindow::buildUi()
 {
-    auto *root = new QWidget(this);
-    auto *outer = new QVBoxLayout(root);
-    outer->setContentsMargins(0, 0, 0, 0);
+    shell_ = new QWidget(this);
+    shell_->setObjectName(QStringLiteral("shell"));
+    shell_->setAttribute(Qt::WA_StyledBackground);
+    shell_->setMouseTracking(true);
+    shell_->installEventFilter(this);
+    auto *root = shell_;
+    outer_ = new QVBoxLayout(root);
+    auto *outer = outer_;
+    outer->setContentsMargins(1, 1, 1, 5);
     outer->setSpacing(0);
+
+    // Integrated themed title bar so the window shell blends with the active palette.
+    titleBar_ = new QWidget(root);
+    titleBar_->setObjectName(QStringLiteral("titleBar"));
+    titleBar_->setAttribute(Qt::WA_StyledBackground);
+    titleBar_->setFixedHeight(32);
+    titleBar_->setMouseTracking(true);
+    titleBar_->installEventFilter(this);
+    auto *titleBarLayout = new QHBoxLayout(titleBar_);
+    titleBarLayout->setContentsMargins(10, 4, 8, 2);
+    titleBarLayout->setSpacing(6);
+    auto *winIcon = new QLabel(titleBar_);
+    winIcon->setFixedSize(18, 18);
+    winIcon->setAlignment(Qt::AlignCenter);
+    winIcon->setPixmap(Theme::appLogo(18, devicePixelRatioF()));
+    titleBarLayout->addWidget(winIcon);
+    winTitle_ = label(QStringLiteral("winTitle"), titleBar_);
+    winTitle_->setText(QStringLiteral("Rootnote"));
+    titleBarLayout->addWidget(winTitle_);
+    titleBarLayout->addStretch();
+
+    auto makeWinBtn = [&](Theme::Glyph glyph, const QString &tip, const char *name) {
+        auto *b = button(glyph, tip, titleBar_);
+        b->setObjectName(QLatin1String(name));
+        b->setIconSize({11, 11});
+        b->setFixedSize(28, 24);
+        return b;
+    };
+    minimize_ = makeWinBtn(Theme::Glyph::Minimize, tr("Minimize"), "winBtn");
+    maximize_ = makeWinBtn(Theme::Glyph::Maximize, tr("Maximize"), "winBtn");
+    closeBtn_ = makeWinBtn(Theme::Glyph::Close, tr("Close"), "winClose");
+    connect(minimize_, &QToolButton::clicked, this, &QWidget::showMinimized);
+    connect(maximize_, &QToolButton::clicked, this, [this] {
+        if (collapsed_) return;
+        if (isMaximized()) showNormal();
+        else showMaximized();
+    });
+    connect(closeBtn_, &QToolButton::clicked, this, &QWidget::close);
+    titleBarLayout->addWidget(minimize_);
+    titleBarLayout->addWidget(maximize_);
+    titleBarLayout->addWidget(closeBtn_);
+    outer->addWidget(titleBar_);
 
     // Header: what is playing comes first.
     auto *header = new QWidget(root);
     header->setObjectName(QStringLiteral("header"));
     header->setAttribute(Qt::WA_StyledBackground);
+    header->setMouseTracking(true);
+    header->installEventFilter(this);
     auto *headerLayout = new QHBoxLayout(header);
-    headerLayout->setContentsMargins(12, 10, 12, 8);
+    headerLayout->setContentsMargins(12, 4, 12, 8);
     headerLayout->setSpacing(12);
 
     artwork_ = label(QStringLiteral("artwork"), header);
@@ -685,9 +741,10 @@ void MainWindow::setCollapsed(bool collapsed)
         if (isMaximized() || isFullScreen()) showNormal();
         fullHeight_ = height();
         body_->hide();
-        setMinimumHeight(header_->sizeHint().height());
-        setMaximumHeight(header_->sizeHint().height());
-        resize(width(), header_->sizeHint().height());
+        const int h = titleBar_->sizeHint().height() + header_->sizeHint().height() + 2;
+        setMinimumHeight(h);
+        setMaximumHeight(h);
+        resize(width(), h);
     } else {
         setMaximumHeight(QWIDGETSIZE_MAX);
         setMinimumHeight(360);
@@ -697,24 +754,66 @@ void MainWindow::setCollapsed(bool collapsed)
     collapse_->setProperty("glyph", int(collapsed ? Theme::Glyph::Expand : Theme::Glyph::Collapse));
     collapse_->setIcon(Theme::icon(collapsed ? Theme::Glyph::Expand : Theme::Glyph::Collapse, Theme::Muted));
     collapse_->setToolTip(collapsed ? tr("Show playlist (Ctrl+P)") : tr("Hide playlist (Ctrl+P)"));
+    updateShellChrome();
+}
+
+void MainWindow::updateShellChrome()
+{
+    const bool max = isMaximized() || isFullScreen();
+    if (outer_) outer_->setContentsMargins(max ? 0 : 1, max ? 0 : 1, max ? 0 : 1, max ? 0 : (collapsed_ ? 1 : 5));
+    for (QWidget *w : {shell_, titleBar_, header_}) {
+        if (!w) continue;
+        w->setProperty("maximized", max);
+        w->setProperty("collapsed", collapsed_);
+        w->style()->unpolish(w);
+        w->style()->polish(w);
+    }
+    if (maximize_) {
+        const auto glyph = max ? Theme::Glyph::Restore : Theme::Glyph::Maximize;
+        maximize_->setProperty("glyph", int(glyph));
+        maximize_->setIcon(Theme::icon(glyph, Theme::Muted));
+        maximize_->setToolTip(max ? tr("Restore") : tr("Maximize"));
+        maximize_->setEnabled(!collapsed_);
+    }
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange) updateShellChrome();
+}
+
+Qt::Edges MainWindow::resizeEdges(const QPoint &pos) const
+{
+    if (isMaximized() || isFullScreen()) return {};
+    constexpr int margin = 6;
+    Qt::Edges edges;
+    if (pos.x() <= margin) edges |= Qt::LeftEdge;
+    else if (pos.x() >= width() - margin) edges |= Qt::RightEdge;
+    if (!collapsed_) {
+        if (pos.y() <= margin) edges |= Qt::TopEdge;
+        else if (pos.y() >= height() - margin) edges |= Qt::BottomEdge;
+    }
+    return edges;
 }
 
 void MainWindow::applyTheme()
 {
     setStyleSheet(Theme::styleSheet()
-                  + QStringLiteral("QToolButton#pill, QToolButton#back { background: %1; border-radius: 6px; padding: 5px 14px; }"
+                  + QStringLiteral("QToolButton#pill, QToolButton#back { background: %1; border-radius: 7px; padding: 5px 14px; }"
                                    "QToolButton#back { margin: 4px 8px; padding: 5px 10px; text-align: left; }")
                         .arg(QColor(Theme::Raised).name())
                   + QStringLiteral("QLabel#title { font-size: 18px; font-weight: 600; }"));
     for (QToolButton *b : findChildren<QToolButton *>())
         if (b->property("glyph").isValid())
             b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Text));
-    for (QToolButton *b : {mode_, collapse_})
-        b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Muted));
+    for (QToolButton *b : {mode_, collapse_, minimize_, maximize_, closeBtn_})
+        if (b) b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Muted));
     for (QToolButton *b : findChildren<QToolButton *>())
         if (b->property("glyph").isValid() && b->property("glyph").toInt() == int(Theme::Glyph::Menu))
             b->setIcon(Theme::icon(Theme::Glyph::Menu, Theme::Muted));
     play_->setIcon(Theme::icon(playback_->isPlaying() ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::OnAccent));
+    updateShellChrome();
     updateModes();
     view_->viewport()->update();
     if (albums_->isVisible()) reloadAlbums(); // placeholders use theme colours
@@ -1100,7 +1199,7 @@ void MainWindow::updateArtwork(const QImage &image)
     QPainter p(&square);
     p.setRenderHint(QPainter::Antialiasing);
     QPainterPath corners;
-    corners.addRoundedRect(square.rect(), 4 * ratio, 4 * ratio);
+    corners.addRoundedRect(square.rect(), 8 * ratio, 8 * ratio);
     p.setClipPath(corners);
     p.drawImage((side - filled.width()) / 2, (side - filled.height()) / 2, filled);
     p.end();
@@ -1297,11 +1396,12 @@ void MainWindow::syncPlaylists()
     playlists_->setFixedHeight(qMin(tabs_->count(), 6) * qMax(playlists_->sizeHintForRow(0), 24) + 6);
 }
 
-// Dropping music on a playlist in the sidebar adds it there.
+// Dropping music on a playlist in the sidebar adds it there, and the frameless
+// shell handles edge resizing and title-bar dragging.
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     const auto type = event->type();
-    if (watched == playlists_->viewport()
+    if (playlists_ && watched == playlists_->viewport()
         && (type == QEvent::DragEnter || type == QEvent::DragMove || type == QEvent::Drop)) {
         auto *drop = static_cast<QDropEvent *>(event);
         acceptCopy(drop);
@@ -1312,6 +1412,50 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             else importInto(localPaths(drop->mimeData()), id, -1, false, false);
         }
         return true;
+    }
+
+    if (watched == shell_ || watched == titleBar_ || watched == header_) {
+        if (type == QEvent::MouseMove) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (dragging_ && (mouse->buttons() & Qt::LeftButton)) {
+                move(mouse->globalPosition().toPoint() - dragOffset_);
+                return true;
+            }
+            const QPoint winPos = mapFromGlobal(mouse->globalPosition().toPoint());
+            const Qt::Edges edges = resizeEdges(winPos);
+            if ((edges == (Qt::LeftEdge | Qt::TopEdge)) || (edges == (Qt::RightEdge | Qt::BottomEdge)))
+                setCursor(Qt::SizeFDiagCursor);
+            else if ((edges == (Qt::RightEdge | Qt::TopEdge)) || (edges == (Qt::LeftEdge | Qt::BottomEdge)))
+                setCursor(Qt::SizeBDiagCursor);
+            else if (edges & (Qt::LeftEdge | Qt::RightEdge))
+                setCursor(Qt::SizeHorCursor);
+            else if (edges & (Qt::TopEdge | Qt::BottomEdge))
+                setCursor(Qt::SizeVerCursor);
+            else
+                unsetCursor();
+        } else if (type == QEvent::MouseButtonPress) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                const QPoint winPos = mapFromGlobal(mouse->globalPosition().toPoint());
+                const Qt::Edges edges = resizeEdges(winPos);
+                if (edges && windowHandle() && windowHandle()->startSystemResize(edges)) return true;
+                if (watched == titleBar_ || watched == header_) {
+                    if (windowHandle() && windowHandle()->startSystemMove()) return true;
+                    dragging_ = true;
+                    dragOffset_ = mouse->globalPosition().toPoint() - frameGeometry().topLeft();
+                    return true;
+                }
+            }
+        } else if (type == QEvent::MouseButtonRelease) {
+            dragging_ = false;
+        } else if (type == QEvent::MouseButtonDblClick && watched == titleBar_ && !collapsed_) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                if (isMaximized()) showNormal();
+                else showMaximized();
+                return true;
+            }
+        }
     }
     return QMainWindow::eventFilter(watched, event);
 }

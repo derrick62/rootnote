@@ -6,16 +6,20 @@
 #include <QMediaMetaData>
 #include <QMediaPlayer>
 #include <QRandomGenerator>
+#include <QTimer>
 
 namespace Rootnote {
 
 PlaybackController::PlaybackController(QObject *parent)
-    : QObject(parent), player_(new QMediaPlayer(this)), output_(new QAudioOutput(this))
+    : QObject(parent), player_(new QMediaPlayer(this)), output_(new QAudioOutput(this)), outputTimer_(new QTimer(this))
 {
     player_->setAudioOutput(output_);
     audioOutputAvailable_ = !QMediaDevices::audioOutputs().isEmpty();
+    outputTimer_->setSingleShot(true);
+    outputTimer_->setInterval(250);
+    connect(outputTimer_, &QTimer::timeout, this, &PlaybackController::applyOutputChange);
     auto *devices = new QMediaDevices(this);
-    connect(devices, &QMediaDevices::audioOutputsChanged, this, &PlaybackController::handleOutputsChanged);
+    connect(devices, &QMediaDevices::audioOutputsChanged, this, &PlaybackController::handleOutputsChanged, Qt::QueuedConnection);
     output_->setVolume(volume_ / 100.0f);
 
     connect(player_, &QMediaPlayer::positionChanged, this,
@@ -54,19 +58,63 @@ qint64 PlaybackController::position() const { return pendingSeek_ > 0 ? pendingS
 void PlaybackController::handleOutputsChanged()
 {
     const QList<QAudioDevice> outputs = QMediaDevices::audioOutputs();
-    const QByteArray inUse = output_->device().id();
+    const QByteArray inUse = output_ ? output_->device().id() : QByteArray();
     bool present = false;
     for (const QAudioDevice &device : outputs)
         if (device.id() == inUse) present = true;
 
-    // Only losing the device we are playing on pauses. Plugging one in does not.
-    const bool lost = audioOutputAvailable_ && !present;
-    if (lost) pause(); // before moving, so nothing plays on the speakers
-    audioOutputAvailable_ = !outputs.isEmpty();
+    // Pause immediately if the active output disappeared so audio does not jump
+    // to speakers, then wait briefly for PipeWire/PulseAudio to finish teardown
+    // before replacing QAudioOutput.
+    if (audioOutputAvailable_ && !inUse.isEmpty() && !present) {
+        pendingOutputLost_ = true;
+        pause();
+    }
+    outputTimer_->start();
+}
 
-    // Follow the system default, so Play uses a device that exists.
+void PlaybackController::applyOutputChange()
+{
+    const QList<QAudioDevice> outputs = QMediaDevices::audioOutputs();
     const QAudioDevice preferred = QMediaDevices::defaultAudioOutput();
-    if (!preferred.isNull() && preferred.id() != inUse) output_->setDevice(preferred);
+    const QByteArray inUse = output_ ? output_->device().id() : QByteArray();
+    bool present = false;
+    for (const QAudioDevice &device : outputs)
+        if (device.id() == inUse) present = true;
+
+    const bool lost = pendingOutputLost_ || (audioOutputAvailable_ && !inUse.isEmpty() && !present);
+    pendingOutputLost_ = false;
+    audioOutputAvailable_ = !outputs.isEmpty() && !preferred.isNull();
+
+    if (!audioOutputAvailable_) {
+        pause();
+        player_->setAudioOutput(nullptr);
+        if (lost) emit outputLost();
+        return;
+    }
+
+    const bool needsRebind = !output_ || !player_->audioOutput() || preferred.id() != inUse || lost;
+    if (needsRebind) {
+        const bool wasPlaying = !lost && isPlaying();
+        const qint64 pos = position();
+        if (wasPlaying || lost) player_->pause();
+
+        // Detach and recreate QAudioOutput instead of mutating setDevice() on an
+        // attached sink, which can crash Qt's FFmpeg backend during BT disconnect.
+        player_->setAudioOutput(nullptr);
+        if (output_) output_->deleteLater();
+        output_ = new QAudioOutput(preferred, this);
+        output_->setVolume(volume_ / 100.0f);
+        player_->setAudioOutput(output_);
+
+        if (wasPlaying) {
+            if (hasTrack() && pos > 0) player_->setPosition(pos);
+            player_->play();
+        } else if (hasTrack() && pos > 0) {
+            pendingSeek_ = pos;
+        }
+    }
+
     if (lost) emit outputLost();
 }
 
@@ -224,9 +272,20 @@ void PlaybackController::togglePlay()
         if (!queue_.isEmpty()) next();
         return;
     }
+    if (!audioOutputAvailable_ || !player_->audioOutput()) {
+        emit errorOccurred(tr("Audio output unavailable — playback paused"));
+        return;
+    }
     autoplay_ = !isPlaying();
-    if (autoplay_) player_->play();
-    else player_->pause();
+    if (autoplay_) {
+        if (pendingSeek_ > 0) {
+            player_->setPosition(pendingSeek_);
+            pendingSeek_ = 0;
+        }
+        player_->play();
+    } else {
+        player_->pause();
+    }
 }
 
 void PlaybackController::pause()
@@ -239,7 +298,7 @@ void PlaybackController::seek(qint64 position) { pendingSeek_ = 0; player_->setP
 void PlaybackController::setVolume(int volume)
 {
     volume_ = qBound(0, volume, 100);
-    output_->setVolume(volume_ / 100.0f);
+    if (output_) output_->setVolume(volume_ / 100.0f);
 }
 
 void PlaybackController::setShuffle(bool on)

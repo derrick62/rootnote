@@ -17,6 +17,7 @@ class QListWidget;
 class QMenu;
 class QTimer;
 class QToolButton;
+class QVBoxLayout;
 
 namespace Rootnote {
 
@@ -66,6 +67,7 @@ protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dropEvent(QDropEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
+    void changeEvent(QEvent *event) override;
 
 private:
     enum class Source { Playlist, AllTracks, Artists, Albums, Genres, Folders, Favorites, Recent };
@@ -74,6 +76,8 @@ private:
     void buildUi();
     void buildShortcuts();
     void applyTheme();
+    void updateShellChrome();
+    Qt::Edges resizeEdges(const QPoint &pos) const;
     void showPlaylistMenu(int tab);
     void buildThemeMenu(QMenu *menu);
     void reloadAlbums();
@@ -133,6 +137,12 @@ private:
     int fullHeight_ = 480;
     bool reduceMotion_ = false;
 
+    QWidget *shell_ = nullptr, *titleBar_ = nullptr;
+    QVBoxLayout *outer_ = nullptr;
+    QLabel *winTitle_ = nullptr;
+    QToolButton *minimize_ = nullptr, *maximize_ = nullptr, *closeBtn_ = nullptr;
+    QPoint dragOffset_;
+    bool dragging_ = false;
     TrackModel *model_ = nullptr;
     TrackView *view_ = nullptr;
     PlaylistTabs *tabs_ = nullptr;
