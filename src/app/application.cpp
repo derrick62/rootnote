@@ -10,7 +10,7 @@ Application::Application(int &argc, char **argv)
     setApplicationName(QStringLiteral("Rootnote"));
     setApplicationDisplayName(QStringLiteral("Rootnote Player"));
     setOrganizationName(QStringLiteral("Rootnote"));
-    setApplicationVersion(QStringLiteral("0.1.0"));
+    setApplicationVersion(QStringLiteral("0.1.7"));
 }
 
 int Application::run()

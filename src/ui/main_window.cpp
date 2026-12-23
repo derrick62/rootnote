@@ -149,6 +149,10 @@ MainWindow::MainWindow(QWidget *parent)
     connect(playback_, &PlaybackController::modesChanged, this, &MainWindow::updateModes);
     connect(playback_, &PlaybackController::artworkChanged, this, &MainWindow::updateArtwork);
     connect(playback_, &PlaybackController::errorOccurred, this, [this](const QString &m) { status_->setText(m); });
+    connect(playback_, &PlaybackController::audioOutputAvailable, this, [this](bool available) {
+        status_->setText(available ? tr("Audio output available — playback paused")
+                                   : tr("Audio output disconnected — playback paused"));
+    });
     connect(playback_, &PlaybackController::stateChanged, this, [this](bool playing) {
         play_->setIcon(Theme::icon(playing ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::OnAccent));
         updateTabDot();
@@ -378,7 +382,6 @@ void MainWindow::buildUi()
     backCard_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
     backCard_->hide();
     connect(backCard_, &QToolButton::clicked, this, &MainWindow::goBack);
-    center->addWidget(backCard_);
     middle->addLayout(center, 1);
 
     queuePanel_ = new QWidget(root);
@@ -437,20 +440,18 @@ void MainWindow::buildUi()
     });
     for (QToolButton *b : {saveAs_, queueButton_, add}) b->setObjectName(QStringLiteral("pill"));
     footerLayout->addWidget(saveAs_);
-    footerLayout->addWidget(queueButton_);
     footerLayout->addWidget(add);
     bodyLayout->addWidget(footer);
     outer->addWidget(body_, 1);
     // Each control sits next to the thing it affects.
-    controls->addWidget(queueButton_);
     playAll_ = playAll;
     shuffleAll_ = shuffleAll;
     addButton_ = add;
     add->setText(tr("+ Add"));
     barLayout->insertWidget(barLayout->indexOf(playAll), saveAs_);
     barLayout->insertWidget(barLayout->indexOf(playAll), add);
-    center->insertWidget(0, backCard_);
     center->addWidget(status_);
+    center->addWidget(backCard_); // resume action stays at the bottom of the content area
     summary_->hide(); // shown as part of the list heading
     footer->hide();
 

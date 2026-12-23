@@ -44,6 +44,7 @@ public:
 
     bool hasTrack() const { return current_.id >= 0; }
     bool isPlaying() const;
+    bool isAudioOutputAvailable() const { return audioOutputAvailable_; }
     const Track &current() const { return current_; }
     int currentIndex() const { return onList_ ? index_ : -1; }
     QString contextKey() const { return contextKey_; }
@@ -61,6 +62,7 @@ signals:
     void stateChanged(bool playing);
     void artworkChanged(const QImage &artwork);
     void errorOccurred(const QString &message);
+    void audioOutputAvailable(bool available);
 
 private:
     void load(const Track &track, bool autoplay);
@@ -81,6 +83,7 @@ private:
     int volume_ = 80;
     int failures_ = 0;
     bool autoplay_ = false;       // a failed load only skips if we meant to play
+    bool audioOutputAvailable_ = true;
     qint64 pendingSeek_ = 0;
     QSet<int> played_;           // shuffle: ids heard this round
     QVector<int> history_;       // list indexes, for Previous

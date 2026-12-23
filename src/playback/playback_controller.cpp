@@ -13,8 +13,23 @@ PlaybackController::PlaybackController(QObject *parent)
     : QObject(parent), player_(new QMediaPlayer(this)), output_(new QAudioOutput(this))
 {
     player_->setAudioOutput(output_);
-    connect(new QMediaDevices(this), &QMediaDevices::audioOutputsChanged, this,
-            [this] { output_->setDevice(QMediaDevices::defaultAudioOutput()); });
+    audioOutputAvailable_ = !QMediaDevices::audioOutputs().isEmpty();
+    auto *devices = new QMediaDevices(this);
+    connect(devices, &QMediaDevices::audioOutputsChanged, this, [this] {
+        // Bluetooth devices can disappear while a track is playing. Keep the
+        // player alive and preserve the current position; only replace the
+        // output when Qt reports a valid device.
+        const QList<QAudioDevice> outputs = QMediaDevices::audioOutputs();
+        if (outputs.isEmpty()) {
+            audioOutputAvailable_ = false;
+            pause();
+            emit audioOutputAvailable(false);
+            return;
+        }
+        output_->setDevice(QMediaDevices::defaultAudioOutput());
+        audioOutputAvailable_ = true;
+        emit audioOutputAvailable(true);
+    });
     output_->setVolume(volume_ / 100.0f);
 
     connect(player_, &QMediaPlayer::positionChanged, this,
@@ -185,6 +200,12 @@ void PlaybackController::handleEnd()
 
 void PlaybackController::handleError(const QString &message)
 {
+    if (!audioOutputAvailable_) {
+        // Output loss is not a bad media file. Keep the current item and its
+        // position so a replacement device can be selected without skipping.
+        emit errorOccurred(tr("Audio output unavailable — playback paused"));
+        return;
+    }
     emit errorOccurred(tr("Cannot play %1: %2").arg(current_.title, message));
     if (!autoplay_) return;
     // Skip bad files, but give up if nothing in the list will play.
