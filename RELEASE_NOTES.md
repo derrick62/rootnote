@@ -51,7 +51,7 @@ Rootnote can then be launched from the desktop application menu or with:
 rootnote
 ```
 
-The package targets Debian-based systems with Qt 6 and TagLib runtime libraries. It is currently built for `amd64`.
+The package targets Debian-based systems with Qt 6 and TagLib runtime libraries. It supports the current TagLib 2 runtime package (`libtag2`) and older distributions that provide `libtag1v5`. It is currently built for `amd64`.
 
 ## Building from source
 
