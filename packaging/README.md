@@ -16,4 +16,4 @@ Build the beta Debian package with:
 ./packaging/build-deb.sh
 ```
 
-The package is written to `dist/rootnote_0.1.0_amd64.deb`. This is an amd64 beta package, not yet a signed repository release.
+The package is written to `dist/rootnote_0.1.1_amd64.deb`. This is an amd64 beta package, not yet a signed repository release.

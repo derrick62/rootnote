@@ -49,6 +49,12 @@ cmake --build build -j"$(nproc)"
 ctest --test-dir build --output-on-failure
 ```
 
+If the desktop environment forces a Qt platform theme during headless testing, run tests with the theme override cleared:
+
+```bash
+QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= ctest --test-dir build --output-on-failure
+```
+
 The test suite covers stable IDs during rescans, duration extraction, favorites, playlist ordering, queue transitions, repeat, shuffle, and playback-context edits.
 
 ## Current UI modes

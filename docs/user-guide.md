@@ -22,9 +22,21 @@ Rootnote opens in compact, playlist-first mode. You can:
 
 Use **Open files** or **Scan folder**, drag files/folders into Rootnote, or double-click an associated audio file in your file manager. Supported formats include MP3, FLAC, Ogg, WAV, M4A, and AAC, depending on the codecs installed on your system.
 
+Opening a file, multiple selected files, or a folder from the file manager starts a fresh temporary listening session. The current queue is cleared, playback begins with the new selection, and saved playlists are not modified. Use **Add files** or **Add to queue** inside Rootnote when you want to preserve the current session.
+
 ## Library mode
 
-Library mode provides all tracks, artists, albums, genres, folders, favorites, recent tracks, search, and album artwork cards. Select an album to view its tracks, then choose Play or Shuffle.
+Library mode provides distinct views:
+
+- **All tracks:** every supported audio file in the library.
+- **Artists:** tracks grouped by artist.
+- **Albums:** albums grouped by album artist and album title, independent of the folders containing their files.
+- **Genres:** tracks grouped by genre, with missing genres shown as Unknown genre.
+- **Folders:** tracks grouped by their containing folder.
+- **Favorites:** only tracks marked as favorites.
+- **Recently added:** the newest library entries.
+
+Search filters the active view. Select an album card to view its tracks, then choose Play or Shuffle.
 
 ## Playlists and queue
 

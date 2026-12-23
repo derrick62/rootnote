@@ -95,6 +95,14 @@ MainWindow::MainWindow(QWidget *parent)
     connect(library_, &MusicLibrary::importFinished, this, [this](int request, const QVector<int> &ids, int added) {
         status_->setText(ids.isEmpty() ? tr("No supported audio files found") : tr("Added %1 · %2 new to library").arg(ids.size()).arg(added));
         const Pending p = pending_.take(request);
+        // External file-manager opens are a fresh temporary listening session.
+        // They must not mutate the active saved playlist or inherit its queue.
+        if (p.playlistId < 0 && !ids.isEmpty()) {
+            playback_->clearQueue();
+            playback_->playFrom(library_->tracksByIds(ids), 0, QStringLiteral("external-session"));
+            refreshTracks();
+            return;
+        }
         if (p.playlistId < 0) status_->setText(tr("Library rescanned"));
         if (p.playlistId >= 0 && !ids.isEmpty()) {
             if (p.replace) savePlaylist(p.playlistId, {});
@@ -615,7 +623,9 @@ static QString groupOf(const Track &t, int source)
 {
     switch (source) {
     case 2: return t.artist;
-    case 3: return QFileInfo(t.path).absolutePath() + QLatin1Char('\n') + t.album;
+    // Albums are logical music collections, not folders. Use album artist plus
+    // title so a split-folder album still appears as one album card.
+    case 3: return t.artist + QLatin1Char('\n') + t.album;
     case 4: return t.genre.isEmpty() ? QStringLiteral("Unknown genre") : t.genre;
     case 5: return QFileInfo(t.path).absolutePath();
     }
@@ -947,8 +957,9 @@ void MainWindow::importInto(const QStringList &paths, int playlistId, int row, b
 
 void MainWindow::openPaths(const QStringList &paths)
 {
-    const QString policy = QSettings().value(QStringLiteral("open/policy"), QStringLiteral("play")).toString();
-    importInto(paths, activePlaylist(), -1, policy != QStringLiteral("append"), policy == QStringLiteral("replace"));
+    // Opening from the file manager always means: start a fresh session now.
+    // Saved playlists remain unchanged and the current queue is discarded.
+    importInto(paths, -1, -1, true, false);
 }
 
 void MainWindow::chooseFiles()

@@ -109,6 +109,28 @@ Beta testers should focus on:
 
 Please include distribution, desktop environment, audio format, reproduction steps, and relevant terminal output when reporting an issue.
 
+## Rootnote 0.1.1 Beta
+
+Rootnote 0.1.1 is a focused follow-up release improving Library mode and making its navigation categories more precise.
+
+### Library-mode changes
+
+- **All tracks** now clearly represents every supported audio file in the library.
+- **Artists** groups tracks by artist.
+- **Albums** groups by album artist and album title rather than by folder, preventing one album from appearing as multiple albums simply because its files are stored in different directories.
+- **Genres** groups tracks by genre and labels missing metadata as `Unknown genre`.
+- **Folders** groups tracks by their containing folder.
+- **Favorites** shows only favorited tracks.
+- **Recently added** shows the newest library entries.
+- Album cards and album detail views now follow the corrected album identity behavior.
+- The user guide now documents the meaning of each Library-mode category.
+
+### Verification
+
+- Release build completed successfully.
+- The application and test targets compile successfully.
+- The test runner may require `QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME=` in headless environments that force a desktop Qt theme.
+
 ## License
 
 Rootnote is currently an unlicensed beta project. Add and publish a license before distributing it broadly.

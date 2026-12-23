@@ -15,6 +15,6 @@ cmake --build "$BUILD_DIR" -j"$(nproc)"
 DESTDIR="$PACKAGE_DIR" cmake --install "$BUILD_DIR" --prefix /usr
 
 install -m 0644 "$ROOT_DIR/packaging/debian/control" "$PACKAGE_DIR/DEBIAN/control"
-dpkg-deb --build --root-owner-group "$PACKAGE_DIR" "$OUTPUT_DIR/rootnote_0.1.0_amd64.deb"
+dpkg-deb --build --root-owner-group "$PACKAGE_DIR" "$OUTPUT_DIR/rootnote_0.1.1_amd64.deb"
 
-echo "Created $OUTPUT_DIR/rootnote_0.1.0_amd64.deb"
+echo "Created $OUTPUT_DIR/rootnote_0.1.1_amd64.deb"
