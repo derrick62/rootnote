@@ -8,16 +8,24 @@ set(CMAKE_AUTOMOC ON)
 find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia Sql Network DBus Test)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
+pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET gstreamer-1.0)
 
 add_library(rootnote_core STATIC
+    src/library/lyrics.cpp
     src/library/music_library.cpp
     src/playback/playback_controller.cpp
-    src/ui/track_view.cpp
-    src/ui/main_window.cpp
     src/platform/mpris.h
-    src/platform/mpris.cpp)
+    src/platform/mpris.cpp
+    src/platform/scrobbler.cpp
+    src/ui/convert_dialog.cpp
+    src/ui/equalizer_dialog.cpp
+    src/ui/scrobble_dialog.cpp
+    src/ui/smart_playlist_dialog.cpp
+    src/ui/tag_editor_dialog.cpp
+    src/ui/track_view.cpp
+    src/ui/main_window.cpp)
 target_include_directories(rootnote_core PUBLIC src)
-target_link_libraries(rootnote_core PUBLIC Qt6::Widgets Qt6::Multimedia Qt6::Sql Qt6::Network Qt6::DBus PkgConfig::TAGLIB)
+target_link_libraries(rootnote_core PUBLIC Qt6::Widgets Qt6::Multimedia Qt6::Sql Qt6::Network Qt6::DBus PkgConfig::TAGLIB PkgConfig::GSTREAMER)
 
 add_executable(rootnote src/main.cpp)
 target_link_libraries(rootnote PRIVATE rootnote_core)

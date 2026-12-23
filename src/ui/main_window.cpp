@@ -1,11 +1,18 @@
 #include "ui/main_window.h"
-#include "ui/theme.h"
 #include "platform/mpris.h"
+#include "platform/scrobbler.h"
+#include "ui/convert_dialog.h"
+#include "ui/equalizer_dialog.h"
+#include "ui/scrobble_dialog.h"
+#include "ui/smart_playlist_dialog.h"
+#include "ui/tag_editor_dialog.h"
+#include "ui/theme.h"
 #include "ui/track_view.h"
 
 #include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QWidgetAction>
 #include <QGridLayout>
 #include <QColorDialog>
@@ -26,6 +33,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPropertyAnimation>
@@ -36,8 +44,10 @@
 #include <QShortcut>
 #include <QRegularExpression>
 #include <QStandardPaths>
+#include <QStyle>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <QWindow>
 
 #include <algorithm>
 
@@ -88,11 +98,24 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent), library_(new MusicLibrary(this)), playback_(new PlaybackController(this))
 {
     setWindowTitle(QStringLiteral("Rootnote"));
+    setWindowFlags(Qt::Window | Qt::FramelessWindowHint);
+    setAttribute(Qt::WA_TranslucentBackground);
+    setMouseTracking(true);
     setAcceptDrops(true);
     setMinimumSize(520, 360);
     resize(720, 480);
     Theme::use(QSettings().value(QStringLiteral("ui/theme")).toString(),
                QSettings().value(QStringLiteral("ui/accent")).toString());
+    {
+        const QSettings s;
+        playback_->setCrossfadeSeconds(s.value(QStringLiteral("playback/crossfade"), 0).toInt());
+        playback_->setGaplessEnabled(s.value(QStringLiteral("playback/gapless"), true).toBool());
+        const int rg = s.value(QStringLiteral("playback/replaygain"), 0).toInt();
+        playback_->setReplayGainMode(static_cast<PlaybackController::ReplayGainMode>(qBound(0, rg, 2)));
+        sortField_ = static_cast<SortField>(qBound(0, s.value(QStringLiteral("ui/sort-field"), 0).toInt(), int(SortField::RecentlyAdded)));
+        sortAscending_ = s.value(QStringLiteral("ui/sort-asc"), true).toBool();
+        EqualizerDialog::loadFromSettings(playback_);
+    }
     buildUi();
     buildShortcuts();
     auto *fade = new QTimer(this); // clears a message once it has been up for a while
@@ -114,6 +137,10 @@ MainWindow::MainWindow(QWidget *parent)
         status_->setText(tr("Scanning… %1 of %2").arg(done).arg(total));
     });
     new Mpris(playback_, this);
+    scrobbler_ = new Scrobbler(playback_, this);
+    scrobbler_->openQueue();
+    connect(scrobbler_, &Scrobbler::statusMessage, this, [this](const QString &m) { status_->setText(m); });
+    applyLayout(static_cast<LayoutPreset>(qBound(0, QSettings().value(QStringLiteral("ui/layout"), 0).toInt(), int(LayoutPreset::MiniPlayer))));
     applyTheme();
 
     connect(library_, &MusicLibrary::errorOccurred, this,
@@ -144,6 +171,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(playback_, &PlaybackController::currentChanged, this, [this] {
         updateHeader();
         updatePlayingRow();
+        refreshLyrics();
     });
     connect(playback_, &PlaybackController::queueChanged, this, &MainWindow::refreshQueue);
     connect(playback_, &PlaybackController::modesChanged, this, &MainWindow::updateModes);
@@ -160,6 +188,7 @@ MainWindow::MainWindow(QWidget *parent)
         seek_->setMaximum(int(duration));
         seek_->setValue(int(position));
         elapsed_->setText(formatTime(position));
+        updateLyricsPosition(position);
     });
 
     if (library_->open()) restoreSession();
@@ -191,17 +220,67 @@ MainWindow::MainWindow(QWidget *parent)
 
 void MainWindow::buildUi()
 {
-    auto *root = new QWidget(this);
-    auto *outer = new QVBoxLayout(root);
-    outer->setContentsMargins(0, 0, 0, 0);
+    shell_ = new QWidget(this);
+    shell_->setObjectName(QStringLiteral("shell"));
+    shell_->setAttribute(Qt::WA_StyledBackground);
+    shell_->setMouseTracking(true);
+    shell_->installEventFilter(this);
+    auto *root = shell_;
+    outer_ = new QVBoxLayout(root);
+    auto *outer = outer_;
+    outer->setContentsMargins(1, 1, 1, 5);
     outer->setSpacing(0);
+
+    // Integrated themed title bar with Rootnote logo at far left.
+    titleBar_ = new QWidget(root);
+    titleBar_->setObjectName(QStringLiteral("titleBar"));
+    titleBar_->setAttribute(Qt::WA_StyledBackground);
+    titleBar_->setFixedHeight(32);
+    titleBar_->setMouseTracking(true);
+    titleBar_->installEventFilter(this);
+    auto *titleBarLayout = new QHBoxLayout(titleBar_);
+    titleBarLayout->setContentsMargins(10, 4, 8, 2);
+    titleBarLayout->setSpacing(6);
+    auto *winIcon = new QLabel(titleBar_);
+    winIcon->setFixedSize(18, 18);
+    winIcon->setAlignment(Qt::AlignCenter);
+    winIcon->setPixmap(Theme::appLogo(18, devicePixelRatioF()));
+    titleBarLayout->addWidget(winIcon);
+    winTitle_ = label(QStringLiteral("winTitle"), titleBar_);
+    winTitle_->setText(QStringLiteral("Rootnote"));
+    titleBarLayout->addWidget(winTitle_);
+    titleBarLayout->addStretch();
+
+    auto makeWinBtn = [&](Theme::Glyph glyph, const QString &tip, const char *name) {
+        auto *b = button(glyph, tip, titleBar_);
+        b->setObjectName(QLatin1String(name));
+        b->setIconSize({11, 11});
+        b->setFixedSize(28, 24);
+        return b;
+    };
+    minimize_ = makeWinBtn(Theme::Glyph::Minimize, tr("Minimize"), "winBtn");
+    maximize_ = makeWinBtn(Theme::Glyph::Maximize, tr("Maximize"), "winBtn");
+    closeBtn_ = makeWinBtn(Theme::Glyph::Close, tr("Close"), "winClose");
+    connect(minimize_, &QToolButton::clicked, this, &QWidget::showMinimized);
+    connect(maximize_, &QToolButton::clicked, this, [this] {
+        if (collapsed_) return;
+        if (isMaximized()) showNormal();
+        else showMaximized();
+    });
+    connect(closeBtn_, &QToolButton::clicked, this, &QWidget::close);
+    titleBarLayout->addWidget(minimize_);
+    titleBarLayout->addWidget(maximize_);
+    titleBarLayout->addWidget(closeBtn_);
+    outer->addWidget(titleBar_);
 
     // Header: what is playing comes first.
     auto *header = new QWidget(root);
     header->setObjectName(QStringLiteral("header"));
     header->setAttribute(Qt::WA_StyledBackground);
+    header->setMouseTracking(true);
+    header->installEventFilter(this);
     auto *headerLayout = new QHBoxLayout(header);
-    headerLayout->setContentsMargins(12, 10, 12, 8);
+    headerLayout->setContentsMargins(12, 4, 12, 8);
     headerLayout->setSpacing(12);
 
     artwork_ = label(QStringLiteral("artwork"), header);
@@ -348,6 +427,34 @@ void MainWindow::buildUi()
     barLayout->addWidget(albumCover_);
     barLayout->addWidget(viewTitle_, 1);
     barLayout->addWidget(albumMeta_);
+    sortBox_ = new QComboBox(viewBar_);
+    sortBox_->setToolTip(tr("Sort tracks"));
+    sortBox_->addItem(tr("Sort: Default"), int(SortField::Default));
+    sortBox_->addItem(tr("Sort: Title"), int(SortField::Title));
+    sortBox_->addItem(tr("Sort: Artist"), int(SortField::Artist));
+    sortBox_->addItem(tr("Sort: Album"), int(SortField::Album));
+    sortBox_->addItem(tr("Sort: Year"), int(SortField::Year));
+    sortBox_->addItem(tr("Sort: Duration"), int(SortField::Duration));
+    sortBox_->addItem(tr("Sort: Added"), int(SortField::RecentlyAdded));
+    sortBox_->setCurrentIndex(int(sortField_));
+    sortDir_ = textButton(sortAscending_ ? QStringLiteral("↑") : QStringLiteral("↓"), viewBar_);
+    sortDir_->setToolTip(sortAscending_ ? tr("Ascending") : tr("Descending"));
+    auto onSortChanged = [this] {
+        sortField_ = static_cast<SortField>(sortBox_->currentData().toInt());
+        QSettings().setValue(QStringLiteral("ui/sort-field"), int(sortField_));
+        QSettings().setValue(QStringLiteral("ui/sort-asc"), sortAscending_);
+        sortDir_->setText(sortAscending_ ? QStringLiteral("↑") : QStringLiteral("↓"));
+        sortDir_->setToolTip(sortAscending_ ? tr("Ascending") : tr("Descending"));
+        refreshTracks();
+        if (playback_->contextKey() == viewKey()) playback_->updateContext(unfiltered_);
+    };
+    connect(sortBox_, &QComboBox::currentIndexChanged, this, onSortChanged);
+    connect(sortDir_, &QToolButton::clicked, this, [this, onSortChanged] {
+        sortAscending_ = !sortAscending_;
+        onSortChanged();
+    });
+    barLayout->addWidget(sortBox_);
+    barLayout->addWidget(sortDir_);
     barLayout->addWidget(playAll);
     barLayout->addWidget(shuffleAll);
     viewBar_->setMinimumHeight(44);
@@ -408,6 +515,32 @@ void MainWindow::buildUi()
     });
     queuePanel_->hide();
     middle->addWidget(queuePanel_);
+
+    lyricsPanel_ = new QWidget(root);
+    lyricsPanel_->setObjectName(QStringLiteral("lyricsPanel"));
+    lyricsPanel_->setAttribute(Qt::WA_StyledBackground);
+    lyricsPanel_->setFixedWidth(260);
+    auto *lyricsLayout = new QVBoxLayout(lyricsPanel_);
+    auto *lyricsHeader = new QHBoxLayout;
+    lyricsHeader->addWidget(new QLabel(tr("Lyrics"), lyricsPanel_));
+    lyricsHeader->addStretch();
+    auto *closeLyrics = textButton(QStringLiteral("×"), lyricsPanel_);
+    connect(closeLyrics, &QToolButton::clicked, this, [this] { setLyricsVisible(false); });
+    lyricsHeader->addWidget(closeLyrics);
+    lyricsLayout->addLayout(lyricsHeader);
+    lyricsList_ = new QListWidget(lyricsPanel_);
+    lyricsList_->setObjectName(QStringLiteral("lyricsList"));
+    lyricsList_->setWordWrap(true);
+    lyricsList_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    connect(lyricsList_, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
+        if (!item || !currentLyrics_.synced) return;
+        const qint64 ms = item->data(Qt::UserRole).toLongLong();
+        if (ms >= 0) playback_->seek(ms);
+    });
+    lyricsLayout->addWidget(lyricsList_, 1);
+    lyricsPanel_->hide();
+    middle->addWidget(lyricsPanel_);
+
     bodyLayout->addLayout(middle, 1);
 
     auto *footer = new QWidget(root);
@@ -437,20 +570,18 @@ void MainWindow::buildUi()
     });
     for (QToolButton *b : {saveAs_, queueButton_, add}) b->setObjectName(QStringLiteral("pill"));
     footerLayout->addWidget(saveAs_);
-    footerLayout->addWidget(queueButton_);
     footerLayout->addWidget(add);
     bodyLayout->addWidget(footer);
     outer->addWidget(body_, 1);
     // Each control sits next to the thing it affects.
-    controls->addWidget(queueButton_);
     playAll_ = playAll;
     shuffleAll_ = shuffleAll;
     addButton_ = add;
     add->setText(tr("+ Add"));
     barLayout->insertWidget(barLayout->indexOf(playAll), saveAs_);
     barLayout->insertWidget(barLayout->indexOf(playAll), add);
-    center->insertWidget(0, backCard_);
     center->addWidget(status_);
+    center->addWidget(backCard_); // resume action stays at the bottom of the content area
     summary_->hide(); // shown as part of the list heading
     footer->hide();
 
@@ -466,24 +597,63 @@ void MainWindow::buildUi()
     playlists_->viewport()->installEventFilter(this);
     auto *newList = textButton(tr("+ New playlist"), side_);
     connect(newList, &QToolButton::clicked, this, &MainWindow::newPlaylist);
+    auto *newSmart = textButton(tr("+ Smart playlist"), side_);
+    connect(newSmart, &QToolButton::clicked, this, &MainWindow::createSmartPlaylist);
     sideLayout->addWidget(new QLabel(tr("  PLAYLISTS"), side_));
     sideLayout->addWidget(playlists_);
     sideLayout->addWidget(newList);
+    sideLayout->addWidget(newSmart);
     sideLayout->addWidget(new QLabel(tr("  BROWSE"), side_));
     sideLayout->addWidget(sidebar_, 1);
     sidebar_->item(0)->setHidden(true); // playlists are listed above instead
     middle->insertWidget(0, side_);
     side_->hide();
     connect(playlists_, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
-        const int row = playlists_->row(item);
-        QTimer::singleShot(0, this, [this, row] {
-            sidebar_->setCurrentRow(0);
-            tabs_->setCurrentIndex(row);
+        if (!item) return;
+        const bool isSmart = item->data(Qt::UserRole).toInt() == 1;
+        const int target = item->data(Qt::UserRole + 1).toInt();
+        QTimer::singleShot(0, this, [this, isSmart, target] {
+            if (isSmart) {
+                activeSmartId_ = target;
+                source_ = Source::SmartPlaylist;
+                groups_->hide();
+                refreshTracks();
+            } else {
+                sidebar_->setCurrentRow(0);
+                tabs_->setCurrentIndex(target);
+            }
         });
     });
     connect(playlists_, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
-        const int row = playlists_->indexAt(pos).row();
-        if (row >= 0) emit tabs_->customContextMenuRequested(tabs_->tabRect(row).center());
+        QListWidgetItem *item = playlists_->itemAt(pos);
+        if (!item) return;
+        const bool isSmart = item->data(Qt::UserRole).toInt() == 1;
+        const int target = item->data(Qt::UserRole + 1).toInt();
+        if (isSmart) {
+            QMenu m(this);
+            QAction *edit = m.addAction(tr("Edit rules…"));
+            QAction *exp = m.addAction(tr("Export (.m3u8)…"));
+            QAction *del = m.addAction(tr("Delete smart playlist"));
+            QAction *picked = m.exec(QCursor::pos());
+            if (picked == edit) {
+                editSmartPlaylist(target);
+            } else if (picked == exp) {
+                for (const SmartPlaylist &sp : library_->smartPlaylists())
+                    if (sp.id == target)
+                        exportPlaylist(sp.name, MusicLibrary::evaluateSmartPlaylist(sp, availableTracks()));
+            } else if (picked == del) {
+                library_->deleteSmartPlaylist(target);
+                if (source_ == Source::SmartPlaylist && activeSmartId_ == target) {
+                    activeSmartId_ = -1;
+                    sidebar_->setCurrentRow(0);
+                }
+                syncPlaylists();
+                refreshTracks();
+            }
+            return;
+        }
+        if (target >= 0 && target < tabs_->count())
+            emit tabs_->customContextMenuRequested(tabs_->tabRect(target).center());
     });
 
     setCentralWidget(root);
@@ -498,6 +668,12 @@ void MainWindow::buildUi()
     auto *menu = new QMenu(this);
     menu->addActions(addMenu->actions());
     menu->addAction(tr("New playlist"), this, &MainWindow::newPlaylist);
+    menu->addAction(tr("New smart playlist…"), this, &MainWindow::createSmartPlaylist);
+    menu->addAction(tr("Import playlist (.m3u/.m3u8)…"), this, [this] { importM3uPlaylist(); });
+    menu->addAction(tr("Export current view (.m3u8)…"), this, [this] {
+        const QString name = viewTitle_->text().isEmpty() ? QStringLiteral("playlist") : viewTitle_->text();
+        exportPlaylist(name, unfiltered_);
+    });
     menu->addAction(tr("Add music folder to library…"), this, [this] {
         const QString folder = QFileDialog::getExistingDirectory(this, tr("Music folder"));
         if (folder.isEmpty()) return;
@@ -511,6 +687,76 @@ void MainWindow::buildUi()
     menu->addAction(tr("Undo (Ctrl+Z)"), this, &MainWindow::undo);
     menu->addAction(tr("Library mode"), this, [this] { setExpanded(!expanded_); });
     menu->addAction(tr("Search"), this, [this] { showSearch(true); });
+    menu->addSeparator();
+    menu->addAction(tr("Equalizer… (Ctrl+E)"), this, &MainWindow::openEqualizer);
+
+    auto *crossfadeMenu = menu->addMenu(tr("Crossfade"));
+    auto *cfGroup = new QActionGroup(crossfadeMenu);
+    for (int secs : {0, 2, 4, 6, 8}) {
+        QAction *a = crossfadeMenu->addAction(secs == 0 ? tr("Off") : tr("%1 s").arg(secs));
+        a->setCheckable(true);
+        a->setChecked(playback_->crossfadeSeconds() == secs);
+        cfGroup->addAction(a);
+        connect(a, &QAction::triggered, this, [this, secs] {
+            playback_->setCrossfadeSeconds(secs);
+            QSettings().setValue(QStringLiteral("playback/crossfade"), secs);
+            status_->setText(secs == 0 ? tr("Crossfade off") : tr("Crossfade: %1 s").arg(secs));
+        });
+    }
+
+    QAction *gaplessAct = menu->addAction(tr("Gapless playback"));
+    gaplessAct->setCheckable(true);
+    gaplessAct->setChecked(playback_->isGaplessEnabled());
+    connect(gaplessAct, &QAction::toggled, this, [this](bool on) {
+        playback_->setGaplessEnabled(on);
+        QSettings().setValue(QStringLiteral("playback/gapless"), on);
+        status_->setText(on ? tr("Gapless playback on") : tr("Gapless playback off"));
+    });
+
+    auto *rgMenu = menu->addMenu(tr("ReplayGain"));
+    auto *rgGroup = new QActionGroup(rgMenu);
+    const QList<QPair<PlaybackController::ReplayGainMode, QString>> rgModes = {
+        {PlaybackController::ReplayGainMode::Off, tr("Off")},
+        {PlaybackController::ReplayGainMode::Track, tr("Track")},
+        {PlaybackController::ReplayGainMode::Album, tr("Album")},
+    };
+    for (const auto &entry : rgModes) {
+        QAction *a = rgMenu->addAction(entry.second);
+        a->setCheckable(true);
+        a->setChecked(playback_->replayGainMode() == entry.first);
+        rgGroup->addAction(a);
+        connect(a, &QAction::triggered, this, [this, mode = entry.first, label = entry.second] {
+            playback_->setReplayGainMode(mode);
+            QSettings().setValue(QStringLiteral("playback/replaygain"), int(mode));
+            status_->setText(tr("ReplayGain: %1").arg(label));
+        });
+    }
+
+    menu->addSeparator();
+    menu->addAction(tr("Lyrics (Ctrl+Y)"), this, [this] { setLyricsVisible(!lyricsPanel_->isVisible()); });
+    menu->addAction(tr("Scrobbling…"), this, &MainWindow::openScrobbling);
+
+    auto *layoutMenu = menu->addMenu(tr("Layout"));
+    auto *layoutGroup = new QActionGroup(layoutMenu);
+    const QList<QPair<LayoutPreset, QString>> layouts = {
+        {LayoutPreset::Classic, tr("Classic")},
+        {LayoutPreset::CompactDense, tr("Compact Dense")},
+        {LayoutPreset::Spacious, tr("Spacious")},
+        {LayoutPreset::MiniPlayer, tr("Mini Player")},
+    };
+    const int savedLayout = QSettings().value(QStringLiteral("ui/layout"), 0).toInt();
+    for (const auto &entry : layouts) {
+        QAction *a = layoutMenu->addAction(entry.second);
+        a->setCheckable(true);
+        a->setChecked(savedLayout == int(entry.first));
+        layoutGroup->addAction(a);
+        connect(a, &QAction::triggered, this, [this, preset = entry.first, label = entry.second] {
+            applyLayout(preset);
+            QSettings().setValue(QStringLiteral("ui/layout"), int(preset));
+            status_->setText(tr("Layout: %1").arg(label));
+        });
+    }
+
     auto *themes = new QMenu(tr("Colours"), this);
     buildThemeMenu(themes);
     menu->addMenu(themes);
@@ -587,7 +833,14 @@ void MainWindow::buildUi()
     connect(view_, &QWidget::customContextMenuRequested, this, &MainWindow::showContextMenu);
     connect(view_, &TrackView::rowsMoved, this, &MainWindow::moveRows);
     connect(view_, &TrackView::filesDropped, this, [this](const QStringList &paths, int row) {
-        importInto(paths, source_ == Source::Playlist ? activePlaylist() : -1, search_->text().isEmpty() ? row : -1, false, false);
+        QStringList media;
+        for (const QString &p : paths) {
+            const QString ext = QFileInfo(p).suffix().toLower();
+            if (ext == QLatin1String("m3u") || ext == QLatin1String("m3u8")) importM3uPlaylist(p);
+            else media << p;
+        }
+        if (!media.isEmpty())
+            importInto(media, source_ == Source::Playlist ? activePlaylist() : -1, search_->text().isEmpty() ? row : -1, false, false);
     });
     connect(view_, &TrackView::idsDropped, this, [this](const QVector<int> &ids, int row) {
         insertIntoPlaylist(activePlaylist(), ids, search_->text().isEmpty() ? row : -1);
@@ -604,11 +857,14 @@ void MainWindow::buildUi()
         const int id = tabs_->tabData(tab).toInt();
         QMenu m(this);
         QAction *rename = m.addAction(tr("Rename…"));
+        QAction *exp = m.addAction(tr("Export (.m3u8)…"));
         QAction *remove = m.addAction(tr("Delete playlist"));
         rename->setEnabled(id != 0);
         remove->setEnabled(id != 0 && tabs_->count() > 2);
         QAction *picked = m.exec(QCursor::pos());
-        if (picked == rename) {
+        if (picked == exp) {
+            exportPlaylist(tabs_->tabText(tab), library_->tracksByIds(library_->playlistTrackIds(id)));
+        } else if (picked == rename) {
             const QString name = QInputDialog::getText(this, tr("Rename playlist"), tr("Name"), QLineEdit::Normal,
                                                        tabs_->tabText(tab)).trimmed();
             if (!name.isEmpty()) {
@@ -683,9 +939,10 @@ void MainWindow::setCollapsed(bool collapsed)
         if (isMaximized() || isFullScreen()) showNormal();
         fullHeight_ = height();
         body_->hide();
-        setMinimumHeight(header_->sizeHint().height());
-        setMaximumHeight(header_->sizeHint().height());
-        resize(width(), header_->sizeHint().height());
+        const int h = titleBar_->sizeHint().height() + header_->sizeHint().height() + 2;
+        setMinimumHeight(h);
+        setMaximumHeight(h);
+        resize(width(), h);
     } else {
         setMaximumHeight(QWIDGETSIZE_MAX);
         setMinimumHeight(360);
@@ -695,25 +952,91 @@ void MainWindow::setCollapsed(bool collapsed)
     collapse_->setProperty("glyph", int(collapsed ? Theme::Glyph::Expand : Theme::Glyph::Collapse));
     collapse_->setIcon(Theme::icon(collapsed ? Theme::Glyph::Expand : Theme::Glyph::Collapse, Theme::Muted));
     collapse_->setToolTip(collapsed ? tr("Show playlist (Ctrl+P)") : tr("Hide playlist (Ctrl+P)"));
+    updateShellChrome();
+}
+
+void MainWindow::updateShellChrome()
+{
+    const bool max = isMaximized() || isFullScreen();
+    if (outer_) outer_->setContentsMargins(max ? 0 : 1, max ? 0 : 1, max ? 0 : 1, max ? 0 : (collapsed_ ? 1 : 5));
+    for (QWidget *w : {shell_, titleBar_, header_}) {
+        if (!w) continue;
+        w->setProperty("maximized", max);
+        w->setProperty("collapsed", collapsed_);
+        w->style()->unpolish(w);
+        w->style()->polish(w);
+    }
+    if (maximize_) {
+        const auto glyph = max ? Theme::Glyph::Restore : Theme::Glyph::Maximize;
+        maximize_->setProperty("glyph", int(glyph));
+        maximize_->setIcon(Theme::icon(glyph, Theme::Muted));
+        maximize_->setToolTip(max ? tr("Restore") : tr("Maximize"));
+        maximize_->setEnabled(!collapsed_);
+    }
+}
+
+void MainWindow::changeEvent(QEvent *event)
+{
+    QMainWindow::changeEvent(event);
+    if (event->type() == QEvent::WindowStateChange) updateShellChrome();
+}
+
+Qt::Edges MainWindow::resizeEdges(const QPoint &pos) const
+{
+    if (isMaximized() || isFullScreen()) return {};
+    constexpr int margin = 6;
+    Qt::Edges edges;
+    if (pos.x() <= margin) edges |= Qt::LeftEdge;
+    else if (pos.x() >= width() - margin) edges |= Qt::RightEdge;
+    if (!collapsed_) {
+        if (pos.y() <= margin) edges |= Qt::TopEdge;
+        else if (pos.y() >= height() - margin) edges |= Qt::BottomEdge;
+    }
+    return edges;
+}
+
+void MainWindow::applyLayout(LayoutPreset preset)
+{
+    layoutPreset_ = preset;
+    const bool dense = (preset == LayoutPreset::CompactDense);
+    static_cast<TrackDelegate *>(view_->itemDelegate())->dense = dense;
+    view_->doItemsLayout();
+
+    artSize_ = preset == LayoutPreset::Spacious ? 144
+             : preset == LayoutPreset::CompactDense ? 88
+             : preset == LayoutPreset::MiniPlayer ? 64
+             : 112;
+    artwork_->setFixedSize(artSize_, artSize_);
+    if (auto *hl = qobject_cast<QHBoxLayout *>(header_->layout())) {
+        const int pad = preset == LayoutPreset::Spacious ? 14 : preset == LayoutPreset::CompactDense ? 8 : 12;
+        hl->setContentsMargins(pad, 4, pad, preset == LayoutPreset::Spacious ? 12 : 8);
+    }
+    if (playback_->hasTrack()) updateArtwork(coverFor(playback_->current().path));
+    setCollapsed(preset == LayoutPreset::MiniPlayer);
+    applyTheme();
 }
 
 void MainWindow::applyTheme()
 {
+    const int titlePx = layoutPreset_ == LayoutPreset::Spacious ? 20
+                      : layoutPreset_ == LayoutPreset::MiniPlayer ? 15 : 18;
     setStyleSheet(Theme::styleSheet()
-                  + QStringLiteral("QToolButton#pill, QToolButton#back { background: %1; border-radius: 6px; padding: 5px 14px; }"
+                  + QStringLiteral("QToolButton#pill, QToolButton#back { background: %1; border-radius: 7px; padding: 5px 14px; }"
                                    "QToolButton#back { margin: 4px 8px; padding: 5px 10px; text-align: left; }")
                         .arg(QColor(Theme::Raised).name())
-                  + QStringLiteral("QLabel#title { font-size: 18px; font-weight: 600; }"));
+                  + QStringLiteral("QLabel#title { font-size: %1px; font-weight: 600; }").arg(titlePx));
     for (QToolButton *b : findChildren<QToolButton *>())
         if (b->property("glyph").isValid())
             b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Text));
-    for (QToolButton *b : {mode_, collapse_})
-        b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Muted));
+    for (QToolButton *b : {mode_, collapse_, minimize_, maximize_, closeBtn_})
+        if (b) b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Muted));
     for (QToolButton *b : findChildren<QToolButton *>())
         if (b->property("glyph").isValid() && b->property("glyph").toInt() == int(Theme::Glyph::Menu))
             b->setIcon(Theme::icon(Theme::Glyph::Menu, Theme::Muted));
     play_->setIcon(Theme::icon(playback_->isPlaying() ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::OnAccent));
+    updateShellChrome();
     updateModes();
+    if (eqDialog_) eqDialog_->refreshTheme();
     view_->viewport()->update();
     if (albums_->isVisible()) reloadAlbums(); // placeholders use theme colours
 }
@@ -736,6 +1059,8 @@ void MainWindow::buildShortcuts()
     add(Qt::CTRL | Qt::Key_T, [this] { newPlaylist(); });
     add(Qt::CTRL | Qt::Key_O, [this] { chooseFiles(); });
     add(Qt::CTRL | Qt::Key_S, [this] { playback_->setShuffle(!playback_->shuffle()); });
+    add(Qt::CTRL | Qt::Key_E, [this] { openEqualizer(); });
+    add(Qt::CTRL | Qt::Key_Y, [this] { setLyricsVisible(!lyricsPanel_->isVisible()); });
     add(Qt::CTRL | Qt::Key_Q, [this] { close(); });
 
     auto *remove = new QShortcut(QKeySequence::Delete, view_, nullptr, nullptr, Qt::WidgetShortcut);
@@ -757,6 +1082,7 @@ int MainWindow::activePlaylist() const
 QString MainWindow::viewKey() const
 {
     if (source_ == Source::Playlist) return QStringLiteral("playlist:%1").arg(activePlaylist());
+    if (source_ == Source::SmartPlaylist) return QStringLiteral("smart:%1").arg(activeSmartId_);
     const QString group = currentGroup();
     return QStringLiteral("library:%1:%2").arg(int(source_)).arg(group);
 }
@@ -837,19 +1163,29 @@ void MainWindow::reloadGroups()
 QVector<Track> MainWindow::sourceTracks() const
 {
     if (source_ == Source::Playlist) return library_->tracksByIds(library_->playlistTrackIds(activePlaylist()));
+    if (source_ == Source::SmartPlaylist) {
+        for (const SmartPlaylist &sp : library_->smartPlaylists())
+            if (sp.id == activeSmartId_)
+                return MusicLibrary::evaluateSmartPlaylist(sp, availableTracks());
+        return {};
+    }
     QVector<Track> out;
     if (source_ == Source::Recent) {
         for (const Track &t : library_->recentTracks())
             if (QFileInfo::exists(t.path)) out << t;
-        return out;
+    } else {
+        const QVector<Track> all = availableTracks();
+        if (source_ == Source::AllTracks) {
+            out = all;
+        } else {
+            const QString group = currentGroup();
+            for (const Track &t : all)
+                if (source_ == Source::Favorites ? t.favorite : groupOf(t, int(source_)) == group) out << t;
+            if (source_ == Source::Albums)
+                std::stable_sort(out.begin(), out.end(), [](const Track &a, const Track &b) { return a.trackNo < b.trackNo; });
+        }
     }
-    const QVector<Track> all = availableTracks();
-    if (source_ == Source::AllTracks) return all;
-    const QString group = currentGroup();
-    for (const Track &t : all)
-        if (source_ == Source::Favorites ? t.favorite : groupOf(t, int(source_)) == group) out << t;
-    if (source_ == Source::Albums)
-        std::stable_sort(out.begin(), out.end(), [](const Track &a, const Track &b) { return a.trackNo < b.trackNo; });
+    if (sortField_ != SortField::Default) sortTracks(out, sortField_, sortAscending_);
     return out;
 }
 
@@ -988,14 +1324,22 @@ void MainWindow::refreshTracks()
     summary_->setText(visible.size() == 1 ? tr("1 track · %1").arg(formatTime(seconds * 1000))
                                           : tr("%1 tracks · %2").arg(visible.size()).arg(formatTime(seconds * 1000)));
     const bool grid = (source_ == Source::Albums || source_ == Source::Artists) && openAlbum_.isEmpty();
+    const bool sortable = expanded_ && source_ != Source::Playlist && source_ != Source::SmartPlaylist && !grid;
     viewBar_->setVisible(expanded_);
+    sortBox_->setVisible(sortable);
+    sortDir_->setVisible(sortable && sortField_ != SortField::Default);
     addButton_->setVisible(source_ == Source::Playlist);
     playAll_->setVisible(source_ != Source::Playlist && !grid);
     shuffleAll_->setVisible(source_ != Source::Playlist && !grid);
     back_->setVisible(source_ == Source::Albums || source_ == Source::Artists);
     back_->setText(source_ == Source::Artists ? tr("‹ Artists") : tr("‹ Albums"));
     model_->setNumbered(source_ == Source::Albums && !openAlbum_.isEmpty());
-    if (source_ == Source::Albums && !openAlbum_.isEmpty())
+    if (source_ == Source::SmartPlaylist) {
+        QString smartName = tr("Smart playlist");
+        for (const SmartPlaylist &sp : library_->smartPlaylists())
+            if (sp.id == activeSmartId_) { smartName = QStringLiteral("✦ ") + sp.name; break; }
+        viewTitle_->setText(smartName);
+    } else if (source_ == Source::Albums && !openAlbum_.isEmpty())
         viewTitle_->setText(unfiltered_.isEmpty() ? QString() : unfiltered_.first().album);
     else if (source_ == Source::Folders && groups_->currentItem())
         viewTitle_->setText(groups_->currentItem()->data(Qt::UserRole + 1).toString());
@@ -1091,14 +1435,14 @@ void MainWindow::updateArtwork(const QImage &image)
         return;
     }
     const qreal ratio = devicePixelRatioF();
-    const int side = int(artSize * ratio);
+    const int side = int(artSize_ * ratio);
     const QImage filled = image.scaled(side, side, Qt::KeepAspectRatioByExpanding, Qt::SmoothTransformation);
     QPixmap square(side, side);
     square.fill(Qt::transparent);
     QPainter p(&square);
     p.setRenderHint(QPainter::Antialiasing);
     QPainterPath corners;
-    corners.addRoundedRect(square.rect(), 4 * ratio, 4 * ratio);
+    corners.addRoundedRect(square.rect(), 8 * ratio, 8 * ratio);
     p.setClipPath(corners);
     p.drawImage((side - filled.width()) / 2, (side - filled.height()) / 2, filled);
     p.end();
@@ -1175,6 +1519,8 @@ void MainWindow::showContextMenu(const QPoint &pos)
         for (const Track &t : picked) library_->setFavorite(t.id, !allFavorite);
         refreshTracks();
     });
+    m.addAction(tr("Edit tags…"), this, &MainWindow::editSelectedTags);
+    m.addAction(tr("Convert…"), this, &MainWindow::convertSelectedTracks);
     if (source_ == Source::Playlist) m.addAction(tr("Remove from playlist"), this, &MainWindow::removeSelected);
     m.exec(view_->viewport()->mapToGlobal(pos));
 }
@@ -1286,30 +1632,87 @@ void MainWindow::toggleFavorite()
     refreshTracks();
 }
 
-// The sidebar list mirrors the (hidden) playlist tabs.
+// The sidebar list mirrors the (hidden) playlist tabs plus smart playlists.
 void MainWindow::syncPlaylists()
 {
     playlists_->clear();
-    for (int i = 0; i < tabs_->count(); ++i) playlists_->addItem(tabs_->tabText(i));
-    if (source_ == Source::Playlist) playlists_->setCurrentRow(tabs_->currentIndex());
-    playlists_->setFixedHeight(qMin(tabs_->count(), 6) * qMax(playlists_->sizeHintForRow(0), 24) + 6);
+    int selectRow = -1;
+    for (int i = 0; i < tabs_->count(); ++i) {
+        auto *item = new QListWidgetItem(tabs_->tabText(i), playlists_);
+        item->setData(Qt::UserRole, 0);
+        item->setData(Qt::UserRole + 1, i);
+        if (source_ == Source::Playlist && i == tabs_->currentIndex()) selectRow = playlists_->count() - 1;
+    }
+    for (const SmartPlaylist &sp : library_->smartPlaylists()) {
+        auto *item = new QListWidgetItem(QStringLiteral("✦ ") + sp.name, playlists_);
+        item->setData(Qt::UserRole, 1);
+        item->setData(Qt::UserRole + 1, sp.id);
+        if (source_ == Source::SmartPlaylist && sp.id == activeSmartId_) selectRow = playlists_->count() - 1;
+    }
+    if (selectRow >= 0) playlists_->setCurrentRow(selectRow);
+    playlists_->setFixedHeight(qMin(playlists_->count(), 8) * qMax(playlists_->sizeHintForRow(0), 24) + 6);
 }
 
 // Dropping music on a playlist in the sidebar adds it there.
 bool MainWindow::eventFilter(QObject *watched, QEvent *event)
 {
     const auto type = event->type();
-    if (watched == playlists_->viewport()
+    if (playlists_ && watched == playlists_->viewport()
         && (type == QEvent::DragEnter || type == QEvent::DragMove || type == QEvent::Drop)) {
         auto *drop = static_cast<QDropEvent *>(event);
         acceptCopy(drop);
-        const int row = playlists_->indexAt(drop->position().toPoint()).row();
-        if (type == QEvent::Drop && row >= 0) {
-            const int id = tabs_->tabData(row).toInt();
+        QListWidgetItem *item = playlists_->itemAt(drop->position().toPoint());
+        if (type == QEvent::Drop && item && item->data(Qt::UserRole).toInt() == 0) {
+            const int tabIdx = item->data(Qt::UserRole + 1).toInt();
+            const int id = tabs_->tabData(tabIdx).toInt();
             if (drop->mimeData()->hasFormat(idsMime)) insertIntoPlaylist(id, draggedIds(drop->mimeData()), -1);
             else importInto(localPaths(drop->mimeData()), id, -1, false, false);
         }
         return true;
+    }
+
+    if (watched == shell_ || watched == titleBar_ || watched == header_) {
+        if (type == QEvent::MouseMove) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (dragging_ && (mouse->buttons() & Qt::LeftButton)) {
+                move(mouse->globalPosition().toPoint() - dragOffset_);
+                return true;
+            }
+            const QPoint winPos = mapFromGlobal(mouse->globalPosition().toPoint());
+            const Qt::Edges edges = resizeEdges(winPos);
+            if ((edges == (Qt::LeftEdge | Qt::TopEdge)) || (edges == (Qt::RightEdge | Qt::BottomEdge)))
+                setCursor(Qt::SizeFDiagCursor);
+            else if ((edges == (Qt::RightEdge | Qt::TopEdge)) || (edges == (Qt::LeftEdge | Qt::BottomEdge)))
+                setCursor(Qt::SizeBDiagCursor);
+            else if (edges & (Qt::LeftEdge | Qt::RightEdge))
+                setCursor(Qt::SizeHorCursor);
+            else if (edges & (Qt::TopEdge | Qt::BottomEdge))
+                setCursor(Qt::SizeVerCursor);
+            else
+                unsetCursor();
+        } else if (type == QEvent::MouseButtonPress) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                const QPoint winPos = mapFromGlobal(mouse->globalPosition().toPoint());
+                const Qt::Edges edges = resizeEdges(winPos);
+                if (edges && windowHandle() && windowHandle()->startSystemResize(edges)) return true;
+                if (watched == titleBar_ || watched == header_) {
+                    if (windowHandle() && windowHandle()->startSystemMove()) return true;
+                    dragging_ = true;
+                    dragOffset_ = mouse->globalPosition().toPoint() - frameGeometry().topLeft();
+                    return true;
+                }
+            }
+        } else if (type == QEvent::MouseButtonRelease) {
+            dragging_ = false;
+        } else if (type == QEvent::MouseButtonDblClick && watched == titleBar_ && !collapsed_) {
+            auto *mouse = static_cast<QMouseEvent *>(event);
+            if (mouse->button() == Qt::LeftButton) {
+                if (isMaximized()) showNormal();
+                else showMaximized();
+                return true;
+            }
+        }
     }
     return QMainWindow::eventFilter(watched, event);
 }
@@ -1471,6 +1874,189 @@ void MainWindow::showSearch(bool visible)
         search_->clear();
         view_->setFocus();
     }
+}
+
+void MainWindow::openEqualizer()
+{
+    if (!eqDialog_) eqDialog_ = new EqualizerDialog(playback_, this);
+    eqDialog_->refreshTheme();
+    eqDialog_->show();
+    eqDialog_->raise();
+    eqDialog_->activateWindow();
+}
+
+void MainWindow::editSelectedTags()
+{
+    const QVector<Track> picked = selectedTracks();
+    if (picked.isEmpty()) return;
+    TagEditorDialog dlg(picked, this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    QString err;
+    if (!library_->updateTrackTags(idsOf(picked), dlg.result(), &err)) {
+        status_->setText(err.isEmpty() ? tr("Failed to update tags") : err);
+        return;
+    }
+    covers_.clear();
+    reloadGroups();
+    refreshTracks();
+    if (playback_->hasTrack()) {
+        for (const Track &t : picked) {
+            if (t.id == playback_->current().id) {
+                const QVector<Track> updated = library_->tracksByIds({t.id});
+                if (!updated.isEmpty()) updateArtwork(coverFor(updated.first().path));
+                updateHeader();
+                break;
+            }
+        }
+    }
+    status_->setText(picked.size() == 1 ? tr("Updated tags") : tr("Updated tags for %1 tracks").arg(picked.size()));
+}
+
+void MainWindow::createSmartPlaylist()
+{
+    SmartPlaylistDialog dlg({}, this);
+    if (dlg.exec() != QDialog::Accepted) return;
+    const int id = library_->createSmartPlaylist(dlg.result());
+    if (id < 0) return;
+    activeSmartId_ = id;
+    source_ = Source::SmartPlaylist;
+    setExpanded(true);
+    syncPlaylists();
+    refreshTracks();
+}
+
+void MainWindow::editSmartPlaylist(int id)
+{
+    for (const SmartPlaylist &sp : library_->smartPlaylists()) {
+        if (sp.id != id) continue;
+        SmartPlaylistDialog dlg(sp, this);
+        if (dlg.exec() != QDialog::Accepted) return;
+        library_->updateSmartPlaylist(dlg.result());
+        syncPlaylists();
+        refreshTracks();
+        return;
+    }
+}
+
+void MainWindow::importM3uPlaylist(const QString &filePath)
+{
+    const QString path = filePath.isEmpty()
+                             ? QFileDialog::getOpenFileName(this, tr("Import playlist"), QString(),
+                                                            tr("Playlists (*.m3u *.m3u8)"))
+                             : filePath;
+    if (path.isEmpty()) return;
+    const M3uImportResult res = MusicLibrary::parseM3u(path);
+    if (!res.error.isEmpty()) {
+        status_->setText(tr("Import failed: %1").arg(res.error));
+        return;
+    }
+    if (res.existingPaths.isEmpty()) {
+        status_->setText(tr("No existing audio files found in playlist (%1 missing)").arg(res.missingCount));
+        return;
+    }
+    const QString name = QFileInfo(path).completeBaseName();
+    const int id = library_->createPlaylist(name.isEmpty() ? tr("Imported playlist") : name);
+    if (id < 0) return;
+    reloadTabs(id);
+    importInto(res.existingPaths, id, -1, false, true);
+    status_->setText(res.missingCount > 0
+                         ? tr("Imported %1 tracks (%2 missing)").arg(res.existingPaths.size()).arg(res.missingCount)
+                         : tr("Imported %1 tracks").arg(res.existingPaths.size()));
+}
+
+void MainWindow::exportPlaylist(const QString &defaultName, const QVector<Track> &tracks)
+{
+    if (tracks.isEmpty()) {
+        status_->setText(tr("Nothing to export"));
+        return;
+    }
+    QString suggested = defaultName;
+    suggested.remove(QRegularExpression(QStringLiteral("[\\\\/:*?\"<>|]")));
+    if (suggested.trimmed().isEmpty()) suggested = QStringLiteral("playlist");
+    const QString dest = QFileDialog::getSaveFileName(this, tr("Export playlist"),
+                                                      suggested + QStringLiteral(".m3u8"),
+                                                      tr("M3U8 Playlists (*.m3u8);;M3U Playlists (*.m3u)"));
+    if (dest.isEmpty()) return;
+    QString err;
+    if (!MusicLibrary::exportM3u8(dest, tracks, &err)) {
+        status_->setText(tr("Export failed: %1").arg(err));
+        return;
+    }
+    status_->setText(tr("Exported %1 tracks to %2").arg(tracks.size()).arg(QFileInfo(dest).fileName()));
+}
+
+void MainWindow::setLyricsVisible(bool visible)
+{
+    if (visible) setCollapsed(false);
+    lyricsPanel_->setVisible(visible);
+    if (visible) refreshLyrics();
+}
+
+void MainWindow::refreshLyrics()
+{
+    if (!lyricsList_) return;
+    lyricsList_->clear();
+    activeLyricRow_ = -1;
+    currentLyrics_ = playback_->hasTrack() ? loadLyricsForTrack(playback_->current().path) : LyricsData{};
+    if (currentLyrics_.isEmpty()) {
+        auto *empty = new QListWidgetItem(tr("No lyrics found for this track"), lyricsList_);
+        empty->setForeground(QColor(Theme::Muted));
+        empty->setData(Qt::UserRole, -1);
+        return;
+    }
+    if (currentLyrics_.synced) {
+        for (const LyricLine &line : currentLyrics_.lines) {
+            auto *item = new QListWidgetItem(line.text.isEmpty() ? QStringLiteral("♪") : line.text, lyricsList_);
+            item->setData(Qt::UserRole, line.timeMs);
+            item->setForeground(QColor(Theme::Secondary));
+        }
+        updateLyricsPosition(playback_->position());
+    } else {
+        for (const QString &line : currentLyrics_.plainText.split(QLatin1Char('\n'))) {
+            auto *item = new QListWidgetItem(line, lyricsList_);
+            item->setData(Qt::UserRole, -1);
+        }
+    }
+}
+
+void MainWindow::updateLyricsPosition(qint64 positionMs)
+{
+    if (!lyricsPanel_ || !lyricsPanel_->isVisible() || !currentLyrics_.synced) return;
+    const int row = activeLyricLine(currentLyrics_, positionMs);
+    if (row == activeLyricRow_) return;
+    if (activeLyricRow_ >= 0 && activeLyricRow_ < lyricsList_->count()) {
+        auto *prev = lyricsList_->item(activeLyricRow_);
+        QFont f = prev->font();
+        f.setBold(false);
+        prev->setFont(f);
+        prev->setForeground(QColor(Theme::Secondary));
+    }
+    activeLyricRow_ = row;
+    if (row >= 0 && row < lyricsList_->count()) {
+        auto *cur = lyricsList_->item(row);
+        QFont f = cur->font();
+        f.setBold(true);
+        cur->setFont(f);
+        cur->setForeground(QColor(Theme::Highlight));
+        lyricsList_->scrollToItem(cur, QAbstractItemView::PositionAtCenter);
+    }
+}
+
+void MainWindow::convertSelectedTracks()
+{
+    const QVector<Track> picked = selectedTracks();
+    if (picked.isEmpty()) return;
+    ConvertDialog dlg(picked, this);
+    if (dlg.exec() == QDialog::Accepted && dlg.shouldImportConverted() && !dlg.convertedFiles().isEmpty()) {
+        importInto(dlg.convertedFiles(), -1, -1, false, false);
+        status_->setText(tr("Converted and imported %1 file(s)").arg(dlg.convertedFiles().size()));
+    }
+}
+
+void MainWindow::openScrobbling()
+{
+    ScrobbleDialog dlg(scrobbler_, this);
+    dlg.exec();
 }
 
 // Only presentation changes here, so playback carries on untouched.

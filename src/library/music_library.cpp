@@ -1,19 +1,26 @@
 #include "library/music_library.h"
 
+#include <QCollator>
 #include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
 #include <QStandardPaths>
+#include <QTextStream>
 #include <QThread>
+#include <QUrl>
 #include <QUuid>
 
+#include <algorithm>
 #include <functional>
 #include <memory>
 #include <taglib/attachedpictureframe.h>
@@ -33,7 +40,9 @@ const QStringList audioExtensions = {QStringLiteral("mp3"), QStringLiteral("flac
     // Video containers play as sound only: no video output is attached.
     QStringLiteral("mp4"), QStringLiteral("m4v"), QStringLiteral("mkv"), QStringLiteral("webm"), QStringLiteral("mov"), QStringLiteral("avi")};
 
-const QString columns = QStringLiteral("id, path, title, artist, album, genre, duration_seconds, favorite, album_artist, track_no, year");
+const QString columns = QStringLiteral(
+    "id, path, title, artist, album, genre, duration_seconds, favorite, album_artist, track_no, year, "
+    "rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, added_at");
 
 struct ScanResult {
     QVector<int> ids;
@@ -44,11 +53,57 @@ struct ScanResult {
 
 Track readRow(const QSqlQuery &q)
 {
-    return {q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString(),
-            q.value(4).toString(), q.value(5).toString(), q.value(6).toInt(), q.value(7).toBool(), q.value(8).toString(), q.value(9).toInt(), q.value(10).toInt()};
+    Track t;
+    t.id = q.value(0).toInt();
+    t.path = q.value(1).toString();
+    t.title = q.value(2).toString();
+    t.artist = q.value(3).toString();
+    t.album = q.value(4).toString();
+    t.genre = q.value(5).toString();
+    t.durationSeconds = q.value(6).toInt();
+    t.favorite = q.value(7).toBool();
+    t.albumArtist = q.value(8).toString();
+    t.trackNo = q.value(9).toInt();
+    t.year = q.value(10).toInt();
+    if (!q.value(11).isNull()) {
+        t.hasTrackGain = true;
+        t.trackGainDb = q.value(11).toDouble();
+    }
+    if (!q.value(12).isNull()) t.trackPeak = q.value(12).toDouble();
+    if (!q.value(13).isNull()) {
+        t.hasAlbumGain = true;
+        t.albumGainDb = q.value(13).toDouble();
+    }
+    if (!q.value(14).isNull()) t.albumPeak = q.value(14).toDouble();
+    t.addedAt = q.value(15).toLongLong();
+    return t;
 }
 
 QString text(const TagLib::String &value) { return QString::fromStdString(value.to8Bit(true)).trimmed(); }
+
+bool parseGainDb(const QString &raw, double &out)
+{
+    QString s = raw.trimmed();
+    if (s.endsWith(QStringLiteral("dB"), Qt::CaseInsensitive)) s.chop(2);
+    bool ok = false;
+    const double v = s.trimmed().toDouble(&ok);
+    if (ok && v >= -60.0 && v <= 60.0) {
+        out = v;
+        return true;
+    }
+    return false;
+}
+
+bool parsePeak(const QString &raw, double &out)
+{
+    bool ok = false;
+    const double v = raw.trimmed().toDouble(&ok);
+    if (ok && v > 0.0 && v <= 16.0) {
+        out = v;
+        return true;
+    }
+    return false;
+}
 
 // Upsert keyed on path, so a rescan never changes a track's id.
 int storeTrack(QSqlDatabase &db, const QString &path, ScanResult &result)
@@ -75,10 +130,30 @@ int storeTrack(QSqlDatabase &db, const QString &path, ScanResult &result)
 
     QString albumArtist;
     int trackNo = tag ? int(tag->track()) : 0;
+    QVariant rgTrackGain, rgTrackPeak, rgAlbumGain, rgAlbumPeak;
     if (!file.isNull() && file.file()) {
         TagLib::PropertyMap props = file.file()->properties();
         albumArtist = text(props["ALBUMARTIST"].toString());
         trackNo += 1000 * text(props["DISCNUMBER"].toString()).section('/', 0, 0).toInt();
+        double v = 0.0;
+        if (props.contains("REPLAYGAIN_TRACK_GAIN") && parseGainDb(text(props["REPLAYGAIN_TRACK_GAIN"].toString()), v))
+            rgTrackGain = v;
+        else if (props.contains("R128_TRACK_GAIN")) {
+            bool ok = false;
+            const int q78 = text(props["R128_TRACK_GAIN"].toString()).toInt(&ok);
+            if (ok) rgTrackGain = (q78 / 256.0) + 5.0; // RFC 7845 (-23 LUFS -> -18 LUFS ReplayGain)
+        }
+        if (props.contains("REPLAYGAIN_TRACK_PEAK") && parsePeak(text(props["REPLAYGAIN_TRACK_PEAK"].toString()), v))
+            rgTrackPeak = v;
+        if (props.contains("REPLAYGAIN_ALBUM_GAIN") && parseGainDb(text(props["REPLAYGAIN_ALBUM_GAIN"].toString()), v))
+            rgAlbumGain = v;
+        else if (props.contains("R128_ALBUM_GAIN")) {
+            bool ok = false;
+            const int q78 = text(props["R128_ALBUM_GAIN"].toString()).toInt(&ok);
+            if (ok) rgAlbumGain = (q78 / 256.0) + 5.0;
+        }
+        if (props.contains("REPLAYGAIN_ALBUM_PEAK") && parsePeak(text(props["REPLAYGAIN_ALBUM_PEAK"].toString()), v))
+            rgAlbumPeak = v;
     }
 
     const bool fresh = qAbs(QDateTime::currentSecsSinceEpoch() - modified) < 3;
@@ -104,11 +179,18 @@ int storeTrack(QSqlDatabase &db, const QString &path, ScanResult &result)
     }
     QSqlQuery upsert(db);
     upsert.prepare(QStringLiteral(
-        "INSERT INTO tracks(path, title, artist, album, genre, duration_seconds, album_artist, track_no, mtime, year, added_at) "
-        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now')) "
+        "INSERT INTO tracks(path, title, artist, album, genre, duration_seconds, album_artist, track_no, mtime, year, "
+        "rg_track_gain, rg_track_peak, rg_album_gain, rg_album_peak, added_at) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now')) "
         "ON CONFLICT(path) DO UPDATE SET title=excluded.title, artist=excluded.artist, "
-        "album=excluded.album, genre=excluded.genre, duration_seconds=excluded.duration_seconds, album_artist=excluded.album_artist, track_no=excluded.track_no, mtime=excluded.mtime, year=excluded.year"));
-    for (const QVariant &v : {QVariant(path), QVariant(title), QVariant(artist), QVariant(album), QVariant(genre), QVariant(seconds), QVariant(albumArtist), QVariant(trackNo), QVariant(fresh ? qint64(0) : modified), QVariant(tag ? int(tag->year()) : 0)})
+        "album=excluded.album, genre=excluded.genre, duration_seconds=excluded.duration_seconds, "
+        "album_artist=excluded.album_artist, track_no=excluded.track_no, mtime=excluded.mtime, year=excluded.year, "
+        "rg_track_gain=excluded.rg_track_gain, rg_track_peak=excluded.rg_track_peak, "
+        "rg_album_gain=excluded.rg_album_gain, rg_album_peak=excluded.rg_album_peak"));
+    for (const QVariant &v : {QVariant(path), QVariant(title), QVariant(artist), QVariant(album), QVariant(genre),
+                              QVariant(seconds), QVariant(albumArtist), QVariant(trackNo),
+                              QVariant(fresh ? qint64(0) : modified), QVariant(tag ? int(tag->year()) : 0),
+                              rgTrackGain, rgTrackPeak, rgAlbumGain, rgAlbumPeak})
         upsert.addBindValue(v);
     if (!upsert.exec()) {
         result.error = upsert.lastError().text();
@@ -244,7 +326,9 @@ bool MusicLibrary::open(const QString &databasePath)
                        "title TEXT, artist TEXT, album TEXT, genre TEXT, duration_seconds INTEGER DEFAULT 0)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL)"),
         QStringLiteral("CREATE TABLE IF NOT EXISTS playlist_items (playlist_id INTEGER NOT NULL, "
-                       "position INTEGER NOT NULL, track_id INTEGER NOT NULL, PRIMARY KEY (playlist_id, position))")};
+                       "position INTEGER NOT NULL, track_id INTEGER NOT NULL, PRIMARY KEY (playlist_id, position))"),
+        QStringLiteral("CREATE TABLE IF NOT EXISTS smart_playlists (id INTEGER PRIMARY KEY, name TEXT NOT NULL, "
+                       "rules_json TEXT NOT NULL)")};
     for (const QString &sql : schema) {
         if (!q.exec(sql)) {
             emit errorOccurred(q.lastError().text());
@@ -270,6 +354,13 @@ bool MusicLibrary::open(const QString &databasePath)
     if (!record.contains(QStringLiteral("year"))) {
         q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN year INTEGER NOT NULL DEFAULT 0"));
         q.exec(QStringLiteral("UPDATE tracks SET mtime = 0")); // read every file once more
+    }
+    if (!record.contains(QStringLiteral("rg_track_gain"))) {
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN rg_track_gain REAL"));
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN rg_track_peak REAL"));
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN rg_album_gain REAL"));
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN rg_album_peak REAL"));
+        q.exec(QStringLiteral("UPDATE tracks SET mtime = 0")); // read ReplayGain tags once
     }
 
     if (playlists().isEmpty()) createPlaylist(QStringLiteral("Main"));
@@ -446,6 +537,354 @@ bool MusicLibrary::setPlaylistTracks(int playlistId, const QVector<int> &trackId
     emit errorOccurred(db.lastError().text());
     db.rollback();
     return false;
+}
+
+// --- Library Sorting ---
+
+void sortTracks(QVector<Track> &tracks, SortField field, bool ascending)
+{
+    if (field == SortField::Default) return;
+    QCollator collator;
+    collator.setNumericMode(true);
+    collator.setCaseSensitivity(Qt::CaseInsensitive);
+
+    auto cmpText = [&](const QString &a, const QString &b) {
+        const bool ae = a.trimmed().isEmpty(), be = b.trimmed().isEmpty();
+        if (ae != be) return !ae; // missing strings always sort to the bottom
+        const int c = collator.compare(a, b);
+        return ascending ? (c < 0) : (c > 0);
+    };
+
+    std::stable_sort(tracks.begin(), tracks.end(), [&](const Track &a, const Track &b) {
+        switch (field) {
+        case SortField::Title:
+            return cmpText(a.title, b.title);
+        case SortField::Artist: {
+            const int c = collator.compare(a.artist, b.artist);
+            if (c != 0) return cmpText(a.artist, b.artist);
+            return collator.compare(a.title, b.title) < 0;
+        }
+        case SortField::Album: {
+            const int c = collator.compare(a.album, b.album);
+            if (c != 0) return cmpText(a.album, b.album);
+            return a.trackNo != b.trackNo ? a.trackNo < b.trackNo : collator.compare(a.title, b.title) < 0;
+        }
+        case SortField::Year: {
+            const bool az = a.year <= 0, bz = b.year <= 0;
+            if (az != bz) return !az; // missing years always sort to the bottom
+            if (a.year != b.year) return ascending ? (a.year < b.year) : (a.year > b.year);
+            return collator.compare(a.title, b.title) < 0;
+        }
+        case SortField::Duration:
+            if (a.durationSeconds != b.durationSeconds)
+                return ascending ? (a.durationSeconds < b.durationSeconds) : (a.durationSeconds > b.durationSeconds);
+            return collator.compare(a.title, b.title) < 0;
+        case SortField::RecentlyAdded:
+            if (a.addedAt != b.addedAt) return ascending ? (a.addedAt < b.addedAt) : (a.addedAt > b.addedAt);
+            return ascending ? (a.id < b.id) : (a.id > b.id);
+        case SortField::Default:
+            return false;
+        }
+        return false;
+    });
+}
+
+// --- M3U / M3U8 Import & Export ---
+
+bool MusicLibrary::exportM3u8(const QString &filePath, const QVector<Track> &tracks, QString *error)
+{
+    QFile f(filePath);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        if (error) *error = f.errorString();
+        return false;
+    }
+    QTextStream out(&f);
+    out.setEncoding(QStringConverter::Utf8);
+    out << "#EXTM3U\n";
+    for (const Track &t : tracks) {
+        out << "#EXTINF:" << t.durationSeconds << "," << t.artist << " - " << t.title << "\n";
+        out << t.path << "\n";
+    }
+    return true;
+}
+
+M3uImportResult MusicLibrary::parseM3u(const QString &filePath)
+{
+    M3uImportResult res;
+    QFile f(filePath);
+    if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        res.error = f.errorString();
+        return res;
+    }
+    const QDir baseDir = QFileInfo(filePath).absoluteDir();
+    QTextStream in(&f);
+    in.setEncoding(QStringConverter::Utf8);
+    bool firstLine = true;
+    while (!in.atEnd()) {
+        QString line = in.readLine();
+        if (firstLine && line.startsWith(QChar(0xFEFF))) line.remove(0, 1); // UTF-8 BOM
+        firstLine = false;
+        line = line.trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) continue;
+
+        QString resolved;
+        if (line.startsWith(QStringLiteral("file://"), Qt::CaseInsensitive)) {
+            resolved = QUrl(line).toLocalFile();
+        } else {
+            const QFileInfo fi(line);
+            resolved = fi.isAbsolute() ? fi.absoluteFilePath() : baseDir.absoluteFilePath(line);
+        }
+        resolved = QDir::cleanPath(resolved);
+        if (QFileInfo::exists(resolved)) res.existingPaths << resolved;
+        else ++res.missingCount;
+    }
+    return res;
+}
+
+// --- Tag & Metadata Editing ---
+
+bool MusicLibrary::updateTrackTags(const QVector<int> &trackIds, const TagEdit &edit, QString *error)
+{
+    if (trackIds.isEmpty()) return true;
+    const QVector<Track> targets = tracksByIds(trackIds);
+    QSqlDatabase db = QSqlDatabase::database(connection_);
+
+    for (const Track &t : targets) {
+        const QByteArray encoded = QFile::encodeName(t.path);
+        const QString suffix = QFileInfo(t.path).suffix().toLower();
+        TagLib::FileRef ref(encoded.constData());
+        if (ref.isNull() || !ref.tag() || !ref.file()) {
+            if (error) *error = tr("Cannot open %1 for tag editing").arg(QFileInfo(t.path).fileName());
+            return false;
+        }
+        TagLib::Tag *tag = ref.tag();
+        if (edit.setTitle) tag->setTitle(TagLib::String(edit.title.toUtf8().constData(), TagLib::String::UTF8));
+        if (edit.setArtist) tag->setArtist(TagLib::String(edit.artist.toUtf8().constData(), TagLib::String::UTF8));
+        if (edit.setAlbum) tag->setAlbum(TagLib::String(edit.album.toUtf8().constData(), TagLib::String::UTF8));
+        if (edit.setGenre) tag->setGenre(TagLib::String(edit.genre.toUtf8().constData(), TagLib::String::UTF8));
+        if (edit.setYear) tag->setYear(static_cast<unsigned int>(qMax(0, edit.year)));
+        if (edit.setTrackNo) tag->setTrack(static_cast<unsigned int>(qMax(0, edit.trackNo % 1000)));
+
+        if (edit.setAlbumArtist) {
+            TagLib::PropertyMap props = ref.file()->properties();
+            if (edit.albumArtist.trimmed().isEmpty()) props.erase("ALBUMARTIST");
+            else props.replace("ALBUMARTIST", TagLib::StringList(TagLib::String(edit.albumArtist.toUtf8().constData(), TagLib::String::UTF8)));
+            ref.file()->setProperties(props);
+        }
+
+        if (!ref.save()) {
+            if (error) *error = tr("Failed to save tags to %1 (file may be read-only)").arg(QFileInfo(t.path).fileName());
+            return false;
+        }
+
+        // Cover art update (separate format-specific pass so TagLib::FileRef doesn't conflict).
+        if (edit.setCover || edit.removeCover) {
+            const TagLib::ByteVector bytes(edit.coverData.constData(), static_cast<unsigned int>(edit.coverData.size()));
+            const QString mime = edit.coverMime.isEmpty() ? QStringLiteral("image/jpeg") : edit.coverMime;
+            if (suffix == QStringLiteral("mp3")) {
+                TagLib::MPEG::File mp3(encoded.constData());
+                if (auto *id3 = mp3.ID3v2Tag(true)) {
+                    id3->removeFrames("APIC");
+                    if (edit.setCover && !edit.coverData.isEmpty()) {
+                        auto *frame = new TagLib::ID3v2::AttachedPictureFrame;
+                        frame->setMimeType(TagLib::String(mime.toUtf8().constData(), TagLib::String::UTF8));
+                        frame->setType(TagLib::ID3v2::AttachedPictureFrame::FrontCover);
+                        frame->setPicture(bytes);
+                        id3->addFrame(frame);
+                    }
+                    mp3.save();
+                }
+            } else if (suffix == QStringLiteral("flac")) {
+                TagLib::FLAC::File flac(encoded.constData());
+                flac.removePictures();
+                if (edit.setCover && !edit.coverData.isEmpty()) {
+                    auto *pic = new TagLib::FLAC::Picture;
+                    pic->setType(TagLib::FLAC::Picture::FrontCover);
+                    pic->setMimeType(TagLib::String(mime.toUtf8().constData(), TagLib::String::UTF8));
+                    pic->setData(bytes);
+                    flac.addPicture(pic);
+                }
+                flac.save();
+            } else if (suffix == QStringLiteral("m4a") || suffix == QStringLiteral("m4b") || suffix == QStringLiteral("mp4")) {
+                TagLib::MP4::File mp4(encoded.constData());
+                if (mp4.tag()) {
+                    if (edit.removeCover || edit.coverData.isEmpty()) {
+                        mp4.tag()->removeItem("covr");
+                    } else if (edit.setCover) {
+                        const auto fmt = mime.contains(QStringLiteral("png"), Qt::CaseInsensitive)
+                                             ? TagLib::MP4::CoverArt::PNG
+                                             : TagLib::MP4::CoverArt::JPEG;
+                        TagLib::MP4::CoverArtList list;
+                        list.append(TagLib::MP4::CoverArt(fmt, bytes));
+                        mp4.tag()->setItem("covr", list);
+                    }
+                    mp4.save();
+                }
+            }
+        }
+
+        // Update SQLite immediately so UI/views/MPRIS reflect changes without losing IDs or favorites.
+        const qint64 mtime = QFileInfo(t.path).lastModified().toSecsSinceEpoch();
+        QSqlQuery q(db);
+        q.prepare(QStringLiteral(
+            "UPDATE tracks SET title=?, artist=?, album=?, album_artist=?, genre=?, year=?, track_no=?, mtime=? WHERE id=?"));
+        q.addBindValue(edit.setTitle ? edit.title : t.title);
+        q.addBindValue(edit.setArtist ? edit.artist : t.artist);
+        q.addBindValue(edit.setAlbum ? edit.album : t.album);
+        q.addBindValue(edit.setAlbumArtist ? edit.albumArtist : t.albumArtist);
+        q.addBindValue(edit.setGenre ? edit.genre : t.genre);
+        q.addBindValue(edit.setYear ? edit.year : t.year);
+        q.addBindValue(edit.setTrackNo ? edit.trackNo : t.trackNo);
+        q.addBindValue(mtime);
+        q.addBindValue(t.id);
+        if (!q.exec()) {
+            if (error) *error = q.lastError().text();
+            return false;
+        }
+    }
+    return true;
+}
+
+// --- Smart Playlists ---
+
+namespace {
+
+QString serializeSmartRules(const SmartPlaylist &sp)
+{
+    QJsonArray arr;
+    for (const SmartRule &r : sp.rules) {
+        arr.append(QJsonObject{{QStringLiteral("field"), r.field},
+                               {QStringLiteral("op"), r.op},
+                               {QStringLiteral("value"), r.value}});
+    }
+    const QJsonObject root{{QStringLiteral("matchAll"), sp.matchAll},
+                           {QStringLiteral("sortBy"), int(sp.sortBy)},
+                           {QStringLiteral("ascending"), sp.ascending},
+                           {QStringLiteral("limit"), sp.limit},
+                           {QStringLiteral("rules"), arr}};
+    return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Compact));
+}
+
+void deserializeSmartRules(const QString &json, SmartPlaylist &sp)
+{
+    const QJsonObject root = QJsonDocument::fromJson(json.toUtf8()).object();
+    sp.matchAll = root.value(QStringLiteral("matchAll")).toBool(true);
+    sp.sortBy = static_cast<SortField>(qBound(0, root.value(QStringLiteral("sortBy")).toInt(0), int(SortField::RecentlyAdded)));
+    sp.ascending = root.value(QStringLiteral("ascending")).toBool(true);
+    sp.limit = qMax(0, root.value(QStringLiteral("limit")).toInt(0));
+    sp.rules.clear();
+    for (const QJsonValue &v : root.value(QStringLiteral("rules")).toArray()) {
+        const QJsonObject o = v.toObject();
+        sp.rules << SmartRule{o.value(QStringLiteral("field")).toString(),
+                              o.value(QStringLiteral("op")).toString(),
+                              o.value(QStringLiteral("value")).toString()};
+    }
+}
+
+bool matchRule(const Track &t, const SmartRule &r, qint64 nowSecs)
+{
+    auto matchStr = [&](const QString &hay) {
+        if (r.op == QLatin1String("equals")) return hay.compare(r.value, Qt::CaseInsensitive) == 0;
+        if (r.op == QLatin1String("starts_with")) return hay.startsWith(r.value, Qt::CaseInsensitive);
+        return hay.contains(r.value, Qt::CaseInsensitive);
+    };
+    auto matchNum = [&](qint64 num) {
+        bool ok = false;
+        const qint64 target = r.value.toLongLong(&ok);
+        if (!ok) return false;
+        if (r.op == QLatin1String("gt")) return num > target;
+        if (r.op == QLatin1String("lt")) return num < target;
+        return num == target;
+    };
+
+    if (r.field == QLatin1String("title")) return matchStr(t.title);
+    if (r.field == QLatin1String("artist")) return matchStr(t.artist);
+    if (r.field == QLatin1String("album")) return matchStr(t.album);
+    if (r.field == QLatin1String("genre")) return matchStr(t.genre);
+    if (r.field == QLatin1String("year")) return t.year > 0 && matchNum(t.year);
+    if (r.field == QLatin1String("duration")) return matchNum(t.durationSeconds);
+    if (r.field == QLatin1String("favorite"))
+        return r.op == QLatin1String("is_false") ? !t.favorite : t.favorite;
+    if (r.field == QLatin1String("added_days")) {
+        if (t.addedAt <= 0) return false;
+        const qint64 ageDays = qMax<qint64>(0, (nowSecs - t.addedAt) / 86400);
+        return matchNum(ageDays);
+    }
+    return true;
+}
+
+} // namespace
+
+QVector<SmartPlaylist> MusicLibrary::smartPlaylists() const
+{
+    QVector<SmartPlaylist> out;
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.exec(QStringLiteral("SELECT id, name, rules_json FROM smart_playlists ORDER BY id"));
+    while (q.next()) {
+        SmartPlaylist sp;
+        sp.id = q.value(0).toInt();
+        sp.name = q.value(1).toString();
+        deserializeSmartRules(q.value(2).toString(), sp);
+        out << sp;
+    }
+    return out;
+}
+
+int MusicLibrary::createSmartPlaylist(const SmartPlaylist &sp)
+{
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.prepare(QStringLiteral("INSERT INTO smart_playlists(name, rules_json) VALUES(?, ?)"));
+    q.addBindValue(sp.name.trimmed().isEmpty() ? tr("Smart playlist") : sp.name.trimmed());
+    q.addBindValue(serializeSmartRules(sp));
+    if (!q.exec()) {
+        emit errorOccurred(q.lastError().text());
+        return -1;
+    }
+    return q.lastInsertId().toInt();
+}
+
+bool MusicLibrary::updateSmartPlaylist(const SmartPlaylist &sp)
+{
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.prepare(QStringLiteral("UPDATE smart_playlists SET name=?, rules_json=? WHERE id=?"));
+    q.addBindValue(sp.name.trimmed().isEmpty() ? tr("Smart playlist") : sp.name.trimmed());
+    q.addBindValue(serializeSmartRules(sp));
+    q.addBindValue(sp.id);
+    if (!q.exec()) {
+        emit errorOccurred(q.lastError().text());
+        return false;
+    }
+    return true;
+}
+
+void MusicLibrary::deleteSmartPlaylist(int id)
+{
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.prepare(QStringLiteral("DELETE FROM smart_playlists WHERE id=?"));
+    q.addBindValue(id);
+    if (!q.exec()) emit errorOccurred(q.lastError().text());
+}
+
+QVector<Track> MusicLibrary::evaluateSmartPlaylist(const SmartPlaylist &sp, const QVector<Track> &allTracks)
+{
+    const qint64 nowSecs = QDateTime::currentSecsSinceEpoch();
+    QVector<Track> out;
+    for (const Track &t : allTracks) {
+        if (sp.rules.isEmpty()) {
+            out << t;
+            continue;
+        }
+        bool matched = sp.matchAll;
+        for (const SmartRule &r : sp.rules) {
+            const bool m = matchRule(t, r, nowSecs);
+            if (sp.matchAll && !m) { matched = false; break; }
+            if (!sp.matchAll && m) { matched = true; break; }
+        }
+        if (matched) out << t;
+    }
+    if (sp.sortBy != SortField::Default) sortTracks(out, sp.sortBy, sp.ascending);
+    if (sp.limit > 0 && out.size() > sp.limit) out.resize(sp.limit);
+    return out;
 }
 
 } // namespace Rootnote

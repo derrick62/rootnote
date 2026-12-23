@@ -97,7 +97,11 @@ inline QIcon swatch(const Palette &p)
     return QIcon(pixmap);
 }
 
-enum class Glyph { Play, Pause, Previous, Next, Shuffle, Repeat, RepeatOne, Menu, Palette, Collapse, Expand, Library };
+enum class Glyph {
+    Play, Pause, Previous, Next, Shuffle, Repeat, RepeatOne,
+    Menu, Palette, Collapse, Expand, Library,
+    Minimize, Maximize, Restore, Close
+};
 
 // Drawn in code so controls look the same whatever fonts are installed.
 inline QIcon icon(Glyph glyph, const QString &color)
@@ -172,56 +176,128 @@ inline QIcon icon(Glyph glyph, const QString &color)
         p.setPen(line);
         for (int y : {18, 32, 46}) p.drawLine(14, y, 50, y);
         break;
+    case Glyph::Minimize:
+        p.setPen(line);
+        p.drawLine(16, 36, 48, 36);
+        break;
+    case Glyph::Maximize:
+        p.setPen(line);
+        p.drawRoundedRect(QRectF(16, 16, 32, 32), 4, 4);
+        break;
+    case Glyph::Restore:
+        p.setPen(line);
+        p.drawRoundedRect(QRectF(14, 22, 26, 26), 4, 4);
+        p.drawLine(24, 16, 46, 16);
+        p.drawLine(46, 16, 46, 38);
+        break;
+    case Glyph::Close:
+        p.setPen(line);
+        p.drawLine(18, 18, 46, 46);
+        p.drawLine(46, 18, 18, 46);
+        break;
     }
     p.end();
     return QIcon(pixmap);
 }
 
+inline QPixmap appLogo(int size, qreal ratio = 1.0)
+{
+    const QIcon themed = QIcon::fromTheme(QStringLiteral("rootnote"));
+    if (!themed.isNull()) {
+        const QPixmap pm = themed.pixmap(QSize(size, size), ratio);
+        if (!pm.isNull()) return pm;
+    }
+    const int px = qMax(1, int(std::round(size * ratio)));
+    QPixmap pixmap(px, px);
+    pixmap.fill(Qt::transparent);
+    QPainter p(&pixmap);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.scale(px / 128.0, px / 128.0);
+    QLinearGradient bg(0, 0, 128, 128);
+    bg.setColorAt(0, QColor(QStringLiteral("#242938")));
+    bg.setColorAt(1, QColor(QStringLiteral("#0e1015")));
+    p.setPen(QPen(QColor(QStringLiteral("#303746")), 3));
+    p.setBrush(bg);
+    p.drawRoundedRect(QRectF(4, 4, 120, 120), 28, 28);
+
+    QLinearGradient note(0, 0, 128, 128);
+    note.setColorAt(0, QColor(QStringLiteral("#a99eff")));
+    note.setColorAt(1, QColor(QStringLiteral("#8b7cff")));
+    p.setPen(Qt::NoPen);
+    p.setBrush(note);
+    p.drawEllipse(QRectF(29, 67, 39, 33));
+    p.drawEllipse(QRectF(63.5, 60.5, 39, 33));
+    p.drawRect(QRectF(59, 26, 9, 57));
+    p.drawRect(QRectF(93.5, 36.8, 9, 40.2));
+    QPainterPath beam;
+    beam.moveTo(59, 26);
+    beam.lineTo(102.5, 36.8);
+    beam.lineTo(102.5, 50.8);
+    beam.lineTo(59, 40);
+    beam.closeSubpath();
+    p.drawPath(beam);
+    p.end();
+    pixmap.setDevicePixelRatio(ratio);
+    return pixmap;
+}
+
 inline QString styleSheet()
 {
     QString s = QStringLiteral(
-        "QMainWindow,QDialog{background:@bg}"
+        "QMainWindow{background:transparent}"
+        "QDialog{background:@bg}"
         "QWidget{color:@text}"
         "QLabel{background:transparent}"
+        "#shell{background:@bg;border:1px solid @divider;border-radius:10px}"
+        "#shell[maximized=\"true\"]{border:0;border-radius:0}"
+        "#titleBar{background:@surface;border-top-left-radius:9px;border-top-right-radius:9px}"
+        "#titleBar[maximized=\"true\"]{border-radius:0}"
+        "#winTitle{color:@secondary;font-size:12px;font-weight:600}"
+        "#winBtn,#winClose{background:transparent;border:0;border-radius:6px;padding:4px 8px}"
+        "#winBtn:hover{background:@raised}"
+        "#winClose:hover{background:#c94a4a}"
         "#header,#footer{background:@surface}"
         "#header{border-bottom:1px solid @divider}"
+        "#header[collapsed=\"true\"]{border-bottom:0;border-bottom-left-radius:9px;border-bottom-right-radius:9px}"
+        "#header[collapsed=\"true\"][maximized=\"true\"]{border-radius:0}"
         "#footer{border-top:1px solid @divider}"
         "#title{font-size:16px;font-weight:600}"
         "#subtitle,#time,#summary{color:@secondary}"
         "#status{color:@muted}"
-        "#artwork{background:@raised;color:@highlight;border-radius:3px;font-size:36px}"
-        "QLineEdit{background:@bg;border:1px solid @divider;border-radius:3px;padding:5px}"
+        "#artwork{background:@raised;color:@highlight;border-radius:8px;font-size:36px}"
+        "QLineEdit{background:@bg;border:1px solid @divider;border-radius:6px;padding:5px 8px}"
         "QLineEdit:focus{border-color:@accent}"
-        "QToolButton,QPushButton{background:transparent;border:0;border-radius:3px;padding:5px 9px}"
+        "QComboBox{background:@raised;border:1px solid @divider;border-radius:6px;padding:4px 8px}"
+        "QToolButton,QPushButton{background:transparent;border:0;border-radius:6px;padding:5px 9px}"
         "QToolButton:hover,QPushButton:hover{background:@raised}"
         "QToolButton:checked,QPushButton:checked{background:@playing;color:@highlight}"
         "QToolButton:disabled{color:@muted}"
         "QToolButton::menu-indicator{image:none}"
-        "#play{background:@accent;border-radius:4px}"
+        "#play{background:@accent;border-radius:8px}"
         "#play:hover{background:@highlight}"
         "QListView{background:@playlist;border:0;outline:0}"
-        "#sidebar,#groups,#queuePanel,#viewBar{background:@surface}"
+        "#sidebar,#groups,#queuePanel,#lyricsPanel,#viewBar{background:@surface}"
         "#albums{background:@playlist;padding:8px}"
-        "#albums::item{border-radius:3px;padding:6px}"
+        "#albums::item{border-radius:8px;padding:6px}"
         "#albums::item:hover{background:@raised}"
         "#albums::item:selected{background:@playing;color:@highlight}"
         "#viewTitle{font-size:15px;font-weight:600}"
-        "#sidebar::item,#groups::item{padding:7px 10px;border-radius:3px}"
+        "#sidebar::item,#groups::item{padding:7px 10px;border-radius:6px}"
         "#sidebar::item:selected,#groups::item:selected{background:@playing;color:@highlight}"
-        "#queue{background:@surface}"
-        "#queue::item{padding:6px}"
+        "#queue,#lyricsList{background:@surface}"
+        "#queue::item,#lyricsList::item{padding:6px;border-radius:6px}"
         "#queue::item:selected{background:@raised}"
         "QTabBar::tab{background:@surface;color:@secondary;padding:7px 14px;border:0;border-bottom:2px solid transparent}"
         "QTabBar::tab:selected{color:@text;border-bottom:2px solid @accent}"
-        "QMenu{background:@raised;border:1px solid @divider;padding:4px}"
-        "QMenu::item{padding:6px 22px;border-radius:3px}"
+        "QMenu{background:@raised;border:1px solid @divider;border-radius:8px;padding:4px}"
+        "QMenu::item{padding:6px 22px;border-radius:5px}"
         "QMenu::item:selected{background:@playing}"
         "QSlider{background:transparent}"
         "QSlider::groove:horizontal{background:@divider;height:4px;border-radius:2px}"
         "QSlider::sub-page:horizontal{background:@accent;border-radius:2px}"
-        "QSlider::handle:horizontal{background:@highlight;width:12px;height:12px;margin:-4px 0;border-radius:3px}"
+        "QSlider::handle:horizontal{background:@highlight;width:12px;height:12px;margin:-4px 0;border-radius:6px}"
         "QScrollBar:vertical{background:transparent;width:8px}"
-        "QScrollBar::handle:vertical{background:@divider;border-radius:3px;min-height:24px}"
+        "QScrollBar::handle:vertical{background:@divider;border-radius:4px;min-height:24px}"
         "QScrollBar::add-line,QScrollBar::sub-line{height:0}");
     const QList<QPair<QString, QString>> tokens = {
         {"@bg", Background}, {"@surface", Surface}, {"@playlist", Playlist}, {"@playing", PlayingRow},

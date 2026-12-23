@@ -9,18 +9,18 @@
 
 | # | Feature | Category | Automated Tests | Manual Check | Status |
 |---|---------|----------|-----------------|--------------|--------|
-| 1 | Crossfade | Audio & Playback | Pending | Pending | Pending |
-| 2 | Gapless Playback | Audio & Playback | Pending | Pending | Pending |
-| 3 | ReplayGain | Audio & Playback | Pending | Pending | Pending |
-| 4 | 10-Band Equalizer | Audio & Playback | Pending | Pending | Pending |
-| 5 | Library Sorting | Audio & Playback | Pending | Pending | Pending |
-| 6 | Playlist Import / Export (`.m3u` / `.m3u8`) | Power-User & Library | Pending | Pending | Pending |
-| 7 | Tag & Metadata Editing | Power-User & Library | Pending | Pending | Pending |
-| 8 | Lyrics (Embedded & `.lrc`) | Power-User & Library | Pending | Pending | Pending |
-| 9 | Smart Playlists | Power-User & Library | Pending | Pending | Pending |
-| 10 | Customizable Layouts / Presets | Power-User & Library | Pending | Pending | Pending |
-| 11 | Audio Conversion | Power-User & Library | Pending | Pending | Pending |
-| 12 | Scrobbling (ListenBrainz / Last.fm) | Power-User & Library | Pending | Pending | Pending |
+| 1 | Crossfade | Audio & Playback | Passed (`ctest`) | Ready | Implemented |
+| 2 | Gapless Playback | Audio & Playback | Passed (`ctest`) | Ready | Implemented |
+| 3 | ReplayGain | Audio & Playback | Passed (`ctest`) | Ready | Implemented |
+| 4 | 10-Band Equalizer | Audio & Playback | Passed (`ctest`) | Ready | Implemented |
+| 5 | Library Sorting | Audio & Playback | Passed (`ctest`) | Ready | Implemented |
+| 6 | Playlist Import / Export (`.m3u` / `.m3u8`) | Power-User & Library | Passed (`ctest`) | Ready | Implemented |
+| 7 | Tag & Metadata Editing | Power-User & Library | Passed (`ctest`) | Ready | Implemented |
+| 8 | Lyrics (Embedded & `.lrc`) | Power-User & Library | Passed (`ctest`) | Ready | Implemented |
+| 9 | Smart Playlists | Power-User & Library | Passed (`ctest`) | Ready | Implemented |
+| 10 | Customizable Layouts / Presets | Power-User & Library | Passed (`ctest`) | Ready | Implemented |
+| 11 | Audio Conversion | Power-User & Library | Passed (`ctest`) | Ready | Implemented |
+| 12 | Scrobbling (ListenBrainz / Last.fm) | Power-User & Library | Passed (`ctest`) | Ready | Implemented |
 
 ---
 
