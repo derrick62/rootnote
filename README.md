@@ -4,7 +4,7 @@ Rootnote is a local-first, Linux-native music player for Debian-based systems. I
 
 ## Project status
 
-The current v4 implementation includes background library scanning, persistent playlists, queue playback, album browsing, embedded artwork extraction, theme customization, compact-player collapse, file-manager integration, and automated core tests.
+The current 0.1.4 implementation includes background scanning, watched music folders, scan progress, persistent playlists, queue playback, queue reordering, undo for playlist/queue edits, album and artist browsing, embedded artwork extraction, theme customization, compact-player collapse, MPRIS desktop controls, file-manager integration, and automated core tests.
 
 ## Planned capabilities
 

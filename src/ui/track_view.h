@@ -24,7 +24,8 @@ QVector<int> draggedIds(const QMimeData *mime);
 class TrackModel final : public QAbstractListModel {
     Q_OBJECT
 public:
-    enum Roles { TitleRole = Qt::UserRole, ArtistRole, DurationRole, PlayingRole, MissingRole, FavoriteRole };
+    enum Roles { TitleRole = Qt::UserRole, ArtistRole, DurationRole, PlayingRole, MissingRole, FavoriteRole, NumberRole };
+    void setNumbered(bool on) { numbered_ = on; }
 
     using QAbstractListModel::QAbstractListModel;
     void setTracks(const QVector<Track> &tracks);
@@ -41,6 +42,7 @@ private:
     QVector<Track> tracks_;
     QVector<bool> missing_;
     int playing_ = -1;
+    bool numbered_ = false;
 };
 
 class TrackDelegate final : public QStyledItemDelegate {

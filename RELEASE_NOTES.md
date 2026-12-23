@@ -109,6 +109,40 @@ Beta testers should focus on:
 
 Please include distribution, desktop environment, audio format, reproduction steps, and relevant terminal output when reporting an issue.
 
+## Rootnote 0.1.4 Beta
+
+Rootnote 0.1.4 strengthens library management and everyday listening.
+
+### Library and scanning
+
+- Configured music folders are watched for changes.
+- Rescanning is delayed until file-copy activity settles.
+- Library scans report progress.
+- Missing files are filtered from views without being silently deleted from the database.
+- Album artist, track number, and year metadata are retained.
+- Album ordering follows track numbers where available.
+
+### Browsing and presentation
+
+- Added artist browsing cards and artist detail views.
+- Improved album grouping and album detail metadata.
+- Added clearer view titles and category labels.
+- Improved album and artist grouping for case variations.
+
+### Safety and control
+
+- Playlist edits can be undone with `Ctrl+Z`.
+- Queue edits can be undone with `Ctrl+Z`.
+- Queue rows can be reordered by dragging.
+- The temporary Now playing session can be saved as a named playlist.
+- MPRIS and Linux desktop playback controls remain available.
+
+### Verification
+
+- Debug and release targets compile successfully.
+- Core tests compile successfully.
+- The release package is built for `amd64`.
+
 ## Rootnote 0.1.1 Beta
 
 Rootnote 0.1.1 is a focused follow-up release improving Library mode and making its navigation categories more precise.

@@ -15,6 +15,9 @@ struct Track {
     QString path, title, artist, album, genre;
     int durationSeconds = 0;
     bool favorite = false;
+    QString albumArtist;
+    int trackNo = 0; // disc * 1000 + track
+    int year = 0;
 };
 
 struct Playlist {
@@ -36,7 +39,7 @@ public:
     bool open(const QString &databasePath = QString());
 
     // Scans on a worker thread. importFinished() reports the same requestId.
-    int importPaths(const QStringList &paths);
+    int importPaths(const QStringList &paths, bool background = false);
 
     QVector<Track> tracks() const;                      // artist, album, title
     QVector<Track> recentTracks(int limit = 200) const;
@@ -53,9 +56,13 @@ public:
 signals:
     void importFinished(int requestId, const QVector<int> &trackIds, int newCount);
     void errorOccurred(const QString &message);
+    void scanProgress(int done, int total);
+    void unsettled();
 
 private:
-    struct Job { int id; QStringList paths; };
+    struct Job { int id; QStringList paths; bool background; };
+    bool runningBackground_ = false;
+    bool requeue_ = false;
     void startNextJob();
 
     QString connection_;

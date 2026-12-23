@@ -68,3 +68,7 @@ The test suite covers stable IDs during rescans, duration extraction, favorites,
 ## Current packaging
 
 The desktop entry registers common audio MIME types, supports file arguments, and installs the scalable Rootnote SVG icon. A future release should add a Debian control directory or CPack configuration and document runtime dependencies separately from development dependencies.
+
+## 0.1.4 implementation notes
+
+The current library layer watches configured folders, debounces change events, emits scan progress, preserves missing database rows, and stores album artist, track number, and year metadata. The UI adds artist cards, album/artist detail views, drag-reordered queues, and a small undo stack for playlist and queue edits. MPRIS is implemented in `src/platform/` through Qt D-Bus.

@@ -6,6 +6,6 @@ Exec=rootnote %F
 Icon=rootnote
 Terminal=false
 Categories=AudioVideo;Audio;Player;Music;
-MimeType=audio/mpeg;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/wav;audio/x-wav;audio/aac;audio/mp4;audio/x-m4a;
+MimeType=audio/mpeg;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/wav;audio/x-wav;audio/aac;audio/mp4;audio/x-m4a;video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;
 StartupNotify=true
 StartupWMClass=rootnote

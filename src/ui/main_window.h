@@ -1,5 +1,8 @@
 #pragma once
 
+#include <functional>
+class QFileSystemWatcher;
+
 #include "library/music_library.h"
 #include "playback/playback_controller.h"
 
@@ -29,6 +32,20 @@ public:
     explicit MainWindow(QWidget *parent = nullptr);
 
     // Files given on the command line, by the file manager or by a second launch.
+    void startSession(const QVector<int> &ids);
+    void scanLibrary();
+    QToolButton *saveAs_ = nullptr;
+    QFileSystemWatcher *watcher_ = nullptr;
+    QTimer *changeTimer_ = nullptr;
+    QVector<std::function<void()>> undo_;
+    void watchFolders();
+    void rememberPlaylist(int playlistId);
+    void rememberQueue();
+    void undo();
+    QLabel *albumCover_ = nullptr;
+    QLabel *albumMeta_ = nullptr;
+    QStringList musicFolders() const;
+    QVector<Track> availableTracks() const;
     void openPaths(const QStringList &paths);
 
 protected:

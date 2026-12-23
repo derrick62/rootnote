@@ -24,6 +24,8 @@ Use **Open files** or **Scan folder**, drag files/folders into Rootnote, or doub
 
 Opening a file, multiple selected files, or a folder from the file manager starts a fresh temporary listening session. The current queue is cleared, playback begins with the new selection, and saved playlists are not modified. Use **Add files** or **Add to queue** inside Rootnote when you want to preserve the current session.
 
+Rootnote also recognizes common video containers such as MP4, Matroska, WebM, QuickTime, and AVI through desktop associations. They are imported and played as audio; Rootnote does not display video.
+
 ## Library mode
 
 Library mode provides distinct views:
@@ -35,6 +37,8 @@ Library mode provides distinct views:
 - **Folders:** tracks grouped by their containing folder.
 - **Favorites:** only tracks marked as favorites.
 - **Recently added:** the newest library entries.
+
+The first playlist is the temporary **Now playing** session. It can be replaced when you start a new session without deleting saved playlists.
 
 Search filters the active view. Select an album card to view its tracks, then choose Play or Shuffle.
 
@@ -49,6 +53,14 @@ Rootnote reads metadata through TagLib. It can use embedded MP3, FLAC, and M4A a
 ## Themes
 
 Open the colour menu to choose a built-in theme or select a custom accent colour. Rootnote remembers the selected theme and compact/expanded layout settings.
+
+## Desktop controls and queue editing
+
+Rootnote exposes MPRIS controls when the desktop session provides D-Bus. Desktop media keys and compatible panels can control play/pause, next, previous, and current-track metadata. The Queue panel supports drag-reordering; use **Save as playlist** to turn the temporary Now playing session into a saved playlist.
+
+Rootnote watches configured music folders and schedules a rescan after changes settle. This avoids repeatedly scanning while files are being copied. Playlist and queue edits can be undone with `Ctrl+Z`.
+
+Artist and album cards provide a browsing layer above the track table. Album tracks use track-number metadata when available, and artist/album views remain linked to the same shared playback context.
 
 ## Troubleshooting
 

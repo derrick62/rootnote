@@ -1,5 +1,6 @@
 #include "library/music_library.h"
 
+#include <QDateTime>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -13,6 +14,7 @@
 #include <QThread>
 #include <QUuid>
 
+#include <functional>
 #include <memory>
 #include <taglib/attachedpictureframe.h>
 #include <taglib/fileref.h>
@@ -21,25 +23,29 @@
 #include <taglib/mp4file.h>
 #include <taglib/mpegfile.h>
 #include <taglib/tag.h>
+#include <taglib/tpropertymap.h>
 
 namespace Rootnote {
 namespace {
 
 const QStringList audioExtensions = {QStringLiteral("mp3"), QStringLiteral("flac"), QStringLiteral("ogg"),
-                                     QStringLiteral("wav"), QStringLiteral("m4a"), QStringLiteral("aac"), QStringLiteral("opus"), QStringLiteral("m4b"), QStringLiteral("aiff")};
+                                     QStringLiteral("wav"), QStringLiteral("m4a"), QStringLiteral("aac"), QStringLiteral("opus"), QStringLiteral("m4b"), QStringLiteral("aiff"),
+    // Video containers play as sound only: no video output is attached.
+    QStringLiteral("mp4"), QStringLiteral("m4v"), QStringLiteral("mkv"), QStringLiteral("webm"), QStringLiteral("mov"), QStringLiteral("avi")};
 
-const QString columns = QStringLiteral("id, path, title, artist, album, genre, duration_seconds, favorite");
+const QString columns = QStringLiteral("id, path, title, artist, album, genre, duration_seconds, favorite, album_artist, track_no, year");
 
 struct ScanResult {
     QVector<int> ids;
     int added = 0;
+    bool unsettled = false;
     QString error;
 };
 
 Track readRow(const QSqlQuery &q)
 {
     return {q.value(0).toInt(), q.value(1).toString(), q.value(2).toString(), q.value(3).toString(),
-            q.value(4).toString(), q.value(5).toString(), q.value(6).toInt(), q.value(7).toBool()};
+            q.value(4).toString(), q.value(5).toString(), q.value(6).toInt(), q.value(7).toBool(), q.value(8).toString(), q.value(9).toInt(), q.value(10).toInt()};
 }
 
 QString text(const TagLib::String &value) { return QString::fromStdString(value.to8Bit(true)).trimmed(); }
@@ -48,6 +54,14 @@ QString text(const TagLib::String &value) { return QString::fromStdString(value.
 int storeTrack(QSqlDatabase &db, const QString &path, ScanResult &result)
 {
     const QFileInfo info(path);
+    const qint64 modified = info.lastModified().toSecsSinceEpoch();
+    QSqlQuery find(db);
+    find.prepare(QStringLiteral("SELECT id, mtime FROM tracks WHERE path = ?"));
+    find.addBindValue(path);
+    const bool existed = find.exec() && find.next();
+    const int oldId = existed ? find.value(0).toInt() : -1;
+    if (existed && find.value(1).toLongLong() == modified) return oldId; // unchanged
+    find.finish();
     TagLib::FileRef file(QFile::encodeName(path).constData());
     const TagLib::Tag *tag = file.isNull() ? nullptr : file.tag();
     QString title = tag ? text(tag->title()) : QString();
@@ -59,20 +73,23 @@ int storeTrack(QSqlDatabase &db, const QString &path, ScanResult &result)
     if (album.isEmpty()) album = QStringLiteral("Unknown album");
     const int seconds = !file.isNull() && file.audioProperties() ? file.audioProperties()->lengthInSeconds() : 0;
 
-    QSqlQuery find(db);
-    find.prepare(QStringLiteral("SELECT id FROM tracks WHERE path = ?"));
-    find.addBindValue(path);
-    const bool existed = find.exec() && find.next();
-    const int oldId = existed ? find.value(0).toInt() : -1;
-    find.finish();
+    QString albumArtist;
+    int trackNo = tag ? int(tag->track()) : 0;
+    if (!file.isNull() && file.file()) {
+        TagLib::PropertyMap props = file.file()->properties();
+        albumArtist = text(props["ALBUMARTIST"].toString());
+        trackNo += 1000 * text(props["DISCNUMBER"].toString()).section('/', 0, 0).toInt();
+    }
 
+    const bool fresh = qAbs(QDateTime::currentSecsSinceEpoch() - modified) < 3;
+    if (fresh) result.unsettled = true;
     QSqlQuery upsert(db);
     upsert.prepare(QStringLiteral(
-        "INSERT INTO tracks(path, title, artist, album, genre, duration_seconds, added_at) "
-        "VALUES(?, ?, ?, ?, ?, ?, strftime('%s','now')) "
+        "INSERT INTO tracks(path, title, artist, album, genre, duration_seconds, album_artist, track_no, mtime, year, added_at) "
+        "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now')) "
         "ON CONFLICT(path) DO UPDATE SET title=excluded.title, artist=excluded.artist, "
-        "album=excluded.album, genre=excluded.genre, duration_seconds=excluded.duration_seconds"));
-    for (const QVariant &v : {QVariant(path), QVariant(title), QVariant(artist), QVariant(album), QVariant(genre), QVariant(seconds)})
+        "album=excluded.album, genre=excluded.genre, duration_seconds=excluded.duration_seconds, album_artist=excluded.album_artist, track_no=excluded.track_no, mtime=excluded.mtime, year=excluded.year"));
+    for (const QVariant &v : {QVariant(path), QVariant(title), QVariant(artist), QVariant(album), QVariant(genre), QVariant(seconds), QVariant(albumArtist), QVariant(trackNo), QVariant(fresh ? qint64(0) : modified), QVariant(tag ? int(tag->year()) : 0)})
         upsert.addBindValue(v);
     if (!upsert.exec()) {
         result.error = upsert.lastError().text();
@@ -104,7 +121,8 @@ QStringList expand(const QStringList &paths)
     return files;
 }
 
-void scan(const QString &databasePath, const QStringList &paths, ScanResult &result)
+void scan(const QString &databasePath, const QStringList &paths, ScanResult &result,
+          const std::function<void(int, int)> &progress)
 {
     const QString name = QUuid::createUuid().toString();
     {
@@ -118,6 +136,7 @@ void scan(const QString &databasePath, const QStringList &paths, ScanResult &res
             // Small batches keep the interface's own writes from waiting long.
             for (int start = 0; start < files.size(); start += 100) {
                 if (QThread::currentThread()->isInterruptionRequested()) break;
+                progress(start, int(files.size()));
                 db.transaction();
                 for (int i = start; i < qMin(start + 100, int(files.size())); ++i) {
                     const int id = storeTrack(db, files.at(i), result);
@@ -156,7 +175,7 @@ QImage coverFor(const QString &path)
         TagLib::FLAC::File flac(file.constData());
         const auto pictures = flac.pictureList();
         if (!pictures.isEmpty()) decode(pictures.front()->data());
-    } else if (suffix == QStringLiteral("m4a") || suffix == QStringLiteral("m4b")) {
+    } else if (suffix == QStringLiteral("m4a") || suffix == QStringLiteral("m4b") || suffix == QStringLiteral("mp4") || suffix == QStringLiteral("m4v")) {
         TagLib::MP4::File mp4(file.constData());
         if (mp4.tag() && mp4.tag()->contains("covr")) {
             const auto covers = mp4.tag()->item("covr").toCoverArtList();
@@ -220,14 +239,34 @@ bool MusicLibrary::open(const QString &databasePath)
     if (!record.contains(QStringLiteral("added_at")))
         q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN added_at INTEGER NOT NULL DEFAULT 0"));
 
+    if (!record.contains(QStringLiteral("album_artist")))
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN album_artist TEXT NOT NULL DEFAULT ''"));
+    if (!record.contains(QStringLiteral("track_no")))
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN track_no INTEGER NOT NULL DEFAULT 0"));
+
+    if (!record.contains(QStringLiteral("mtime")))
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN mtime INTEGER NOT NULL DEFAULT 0"));
+
+    if (!record.contains(QStringLiteral("year"))) {
+        q.exec(QStringLiteral("ALTER TABLE tracks ADD COLUMN year INTEGER NOT NULL DEFAULT 0"));
+        q.exec(QStringLiteral("UPDATE tracks SET mtime = 0")); // read every file once more
+    }
+
     if (playlists().isEmpty()) createPlaylist(QStringLiteral("Main"));
     return true;
 }
 
-int MusicLibrary::importPaths(const QStringList &paths)
+int MusicLibrary::importPaths(const QStringList &paths, bool background)
 {
     const int id = nextJobId_++;
-    jobs_.push_back({id, paths});
+    // What the person asked for goes ahead of, and interrupts, a background scan.
+    int at = jobs_.size();
+    while (!background && at > 0 && jobs_.at(at - 1).background) --at;
+    jobs_.insert(at, {id, paths, background});
+    if (!background && worker_ && runningBackground_) {
+        requeue_ = true;
+        worker_->requestInterruption();
+    }
     startNextJob();
     return id;
 }
@@ -236,13 +275,25 @@ void MusicLibrary::startNextJob()
 {
     if (worker_ || jobs_.isEmpty()) return;
     const Job job = jobs_.takeFirst();
+    runningBackground_ = job.background;
     auto result = std::make_shared<ScanResult>();
     const QString path = databasePath_;
-    worker_ = QThread::create([path, job, result] { scan(path, job.paths, *result); });
+    worker_ = QThread::create([this, path, job, result] {
+        scan(path, job.paths, *result, [this](int done, int total) {
+            QMetaObject::invokeMethod(this, [this, done, total] { emit scanProgress(done, total); }, Qt::QueuedConnection);
+        });
+    });
     connect(worker_, &QThread::finished, this, [this, job, result] {
         worker_->deleteLater();
         worker_ = nullptr;
+        if (requeue_) {
+            requeue_ = false;
+            jobs_.push_back(job);
+            startNextJob();
+            return;
+        }
         if (!result->error.isEmpty()) emit errorOccurred(result->error);
+        if (result->unsettled) emit unsettled();
         emit importFinished(job.id, result->ids, result->added);
         startNextJob();
     });
@@ -253,7 +304,7 @@ QVector<Track> MusicLibrary::tracks() const
 {
     QVector<Track> out;
     QSqlQuery q(QSqlDatabase::database(connection_));
-    q.exec(QStringLiteral("SELECT %1 FROM tracks ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, path").arg(columns));
+    q.exec(QStringLiteral("SELECT %1 FROM tracks ORDER BY artist COLLATE NOCASE, album COLLATE NOCASE, track_no, path").arg(columns));
     while (q.next()) out << readRow(q);
     return out;
 }

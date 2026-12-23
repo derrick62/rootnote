@@ -67,6 +67,7 @@ QVariant TrackModel::data(const QModelIndex &index, int role) const
     if (!index.isValid() || index.row() >= tracks_.size()) return {};
     const Track &t = tracks_.at(index.row());
     switch (role) {
+    case NumberRole: return numbered_ && t.trackNo % 1000 ? t.trackNo % 1000 : index.row() + 1;
     case Qt::DisplayRole:
     case TitleRole: return t.title;
     case ArtistRole: return t.artist;
@@ -123,7 +124,7 @@ void TrackDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const
     const QRect number(r.left() + 8, r.top(), 34, r.height());
     p->setPen(playing ? QColor(Theme::Highlight) : QColor(Theme::Muted));
     if (playing) Theme::icon(Theme::Glyph::Play, Theme::Highlight).paint(p, number.adjusted(12, 8, 0, -8));
-    else p->drawText(number, Qt::AlignVCenter | Qt::AlignRight, QString::number(index.row() + 1));
+    else p->drawText(number, Qt::AlignVCenter | Qt::AlignRight, index.data(TrackModel::NumberRole).toString());
 
     const QRect time(r.right() - 62, r.top(), 52, r.height());
     p->setPen(side);

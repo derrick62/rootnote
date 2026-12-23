@@ -9,10 +9,13 @@ main.cpp
   └── MainWindow
         ├── TrackView / TrackModel / PlaylistTabs
         ├── MusicLibrary ── SQLite + TagLib + worker scan thread
-        └── PlaybackController ── Qt Multimedia audio output
+        ├── PlaybackController ── Qt Multimedia audio output
+        └── Mpris ── D-Bus desktop controls
 ```
 
-`MusicLibrary` owns schema creation/migrations, metadata, favorites, playlists, ordering, and asynchronous import jobs. `PlaybackController` owns the current track, context, queue, history, shuffle, repeat, volume, seeking, and error handling. `MainWindow` composes compact mode, expanded library mode, artwork, search, themes, and controls.
+`MusicLibrary` owns schema creation/migrations, metadata, album artist/track number, favorites, playlists, ordering, configured music folders, and asynchronous import jobs. `PlaybackController` owns the current track, context, queue, history, shuffle, repeat, volume, seeking, and error handling. `Mpris` adapts playback state to the Linux desktop D-Bus/MPRIS interface. `MainWindow` composes compact mode, expanded library mode, artwork, search, themes, and controls.
+
+The current 0.1.4 UI also maintains a debounced folder watcher, scan-progress feedback, artist/album card views, and reversible playlist/queue edits.
 
 Rootnote uses a layered structure:
 
@@ -41,7 +44,7 @@ The current implementation is beyond the initial shell: the core library and pla
 - `PlaybackController` owns the Qt Multimedia player boundary. The Linux backend uses the installed multimedia stack.
 - `MainWindow` composes the initial presentation: sidebar, track table, queue, and now-playing bar.
 
-Folder expansion and metadata scanning run on a worker thread. Metadata extraction uses TagLib and preserves stable track IDs during rescans. Album artwork supports folder images and embedded MP3, FLAC, and M4A covers.
+Folder expansion and metadata scanning run on a worker thread and report progress. Configured folders are watched and rescanned after a debounce period when changes settle. Metadata extraction uses TagLib, including album artist, track number, and year, and preserves stable track IDs during rescans. Album artwork supports folder images and embedded MP3, FLAC, and M4A covers. Library views filter missing files without deleting their database records.
 
 ## Data locations
 
