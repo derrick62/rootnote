@@ -1,0 +1,11 @@
+Package: rootnote
+Version: 0.1.0
+Section: sound
+Priority: optional
+Architecture: amd64
+Maintainer: Rootnote contributors
+Description: compact local-first music player for Linux
+ Rootnote is a playlist-first desktop music player with an expanded music
+ library workspace, persistent playlists, queue playback, artwork, themes,
+ and Debian desktop integration.
+Depends: libc6, libqt6core6, libqt6gui6, libqt6widgets6, libqt6multimedia6, libqt6sql6, libqt6sql6-sqlite, libqt6network6, libtag1v5

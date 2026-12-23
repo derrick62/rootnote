@@ -1,0 +1,114 @@
+# Rootnote 0.1.0 Beta
+
+Rootnote 0.1.0 is the first controlled beta release of Rootnote, a local-first Linux music player inspired by the compact, efficient workflow of classic players such as AIMP.
+
+## Product overview
+
+Rootnote is designed around two coordinated experiences:
+
+- **Compact Player Mode:** a small, playlist-first player for everyday listening.
+- **Library Mode:** an expanded workspace for managing and exploring a larger collection.
+
+Both modes share the same playback controller, queue, current track, volume, shuffle, repeat, and playback position. Switching views does not interrupt playback.
+
+## Highlights
+
+- Local-first playback with no account or subscription required
+- Compact player with collapsible playlist body
+- Expanded library workspace
+- Folder and file importing
+- Drag-and-drop audio files and folders
+- File-manager opening through desktop MIME associations
+- Background library scanning
+- SQLite-backed music library
+- Stable track IDs across rescans
+- TagLib metadata extraction
+- MP3, FLAC, Ogg, WAV, M4A, and AAC library detection
+- Embedded and folder-based album artwork
+- Album artwork browser and album detail views
+- Persistent playlists and playlist ordering
+- Queue management
+- Previous/next playback behavior
+- Shuffle and repeat modes
+- Favorites and recent tracks
+- Search and library grouping
+- Theme palettes and custom accent colors
+- Keyboard shortcuts, including `Ctrl+P` and `Ctrl+L`
+- Single-instance file forwarding
+- Scalable Rootnote application icon
+
+## Installation
+
+This release includes an amd64 Debian package:
+
+```bash
+sudo apt install ./rootnote_0.1.0_amd64.deb
+```
+
+Rootnote can then be launched from the desktop application menu or with:
+
+```bash
+rootnote
+```
+
+The package targets Debian-based systems with Qt 6 and TagLib runtime libraries. It is currently built for `amd64`.
+
+## Building from source
+
+```bash
+sudo apt install build-essential cmake qt6-base-dev qt6-multimedia-dev \
+  libqt6sql6-sqlite libtag1-dev pkg-config
+
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j"$(nproc)"
+ctest --test-dir build --output-on-failure
+```
+
+## Tested release checks
+
+- Release build completed successfully
+- Core test suite passed
+- Library rescans preserve track IDs
+- Metadata duration extraction is tested
+- Favorites persist
+- Playlist ordering persists
+- Queue transitions work
+- Shuffle and repeat behavior are tested
+- Playback-context edits preserve position
+
+## Known limitations
+
+This is a beta release. The following areas are still developing:
+
+- No formal Debian repository or signed package feed yet
+- Package currently targets amd64
+- Advanced metadata editing is not included
+- MPRIS/media-key integration is not yet complete
+- ReplayGain, equalizer processing, and crossfade are not yet complete
+- Smart playlists are not yet included
+- Streaming services and cloud synchronization are outside the current product scope
+- Broader testing across Debian-derived distributions and desktop environments is still needed
+
+## Data and privacy
+
+Rootnote is local-first. It reads local music files and stores its library, settings, and cache in user-specific application-data locations. It does not require an online account for local playback.
+
+## Feedback requested
+
+Beta testers should focus on:
+
+- Startup and file-manager opening
+- Dragging files and folders into Rootnote
+- Scanning small and large libraries
+- Metadata and artwork accuracy
+- Compact/player-only behavior
+- Playlist and queue workflows
+- Theme readability
+- Playback stability across MP3, FLAC, Ogg, WAV, M4A, and AAC files
+- Behavior on Kali, Debian, Ubuntu, Linux Mint, GNOME, KDE, and XFCE
+
+Please include distribution, desktop environment, audio format, reproduction steps, and relevant terminal output when reporting an issue.
+
+## License
+
+Rootnote is currently an unlicensed beta project. Add and publish a license before distributing it broadly.
