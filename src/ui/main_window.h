@@ -44,6 +44,13 @@ public:
     void updateBackCard();
     void goBack();
     void updateTabDot();
+    QToolButton *heart_ = nullptr, *addButton_ = nullptr, *playAll_ = nullptr, *shuffleAll_ = nullptr;
+    QWidget *side_ = nullptr;
+    QListWidget *playlists_ = nullptr;
+    void updateHeart();
+    void toggleFavorite();
+    void syncPlaylists();
+    bool eventFilter(QObject *watched, QEvent *event) override;
     void rememberPlaylist(int playlistId);
     void rememberQueue();
     void undo();
