@@ -5,6 +5,8 @@
 #include <QDir>
 #include <QIcon>
 #include <QLocalServer>
+#include <QLockFile>
+#include <QThread>
 #include <QLocalSocket>
 #include <QUrl>
 
@@ -25,9 +27,18 @@ int main(int argc, char *argv[])
 
     // One window only: a second launch hands its files to the first.
     const QString serverName = QStringLiteral("rootnote-") + qEnvironmentVariable("USER", QStringLiteral("user"));
+    QLockFile lock(QDir::tempPath() + QLatin1Char('/') + serverName + QStringLiteral(".lock"));
+    lock.setStaleLockTime(0);
+    const bool first = lock.tryLock(); // held until this process ends
     QLocalSocket socket;
     socket.connectToServer(serverName);
-    if (socket.waitForConnected(200)) {
+    bool running = socket.waitForConnected(200);
+    for (int attempt = 0; !first && !running && attempt < 50; ++attempt) {
+        QThread::msleep(100); // the first instance is still starting
+        socket.connectToServer(serverName);
+        running = socket.waitForConnected(200);
+    }
+    if (running) {
         QByteArray data;
         QDataStream out(&data, QIODevice::WriteOnly);
         out << paths;

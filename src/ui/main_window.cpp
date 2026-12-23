@@ -32,6 +32,7 @@
 #include <QRandomGenerator>
 #include <QTimer>
 #include <QSettings>
+#include <QScrollBar>
 #include <QShortcut>
 #include <QRegularExpression>
 #include <QStandardPaths>
@@ -127,7 +128,7 @@ MainWindow::MainWindow(QWidget *parent)
             reloadGroups();
             return;
         }
-        if (p.playlistId < 0) status_->setText(tr("Library rescanned"));
+        if (p.playlistId < 0) status_->setText(tr("Library updated"));
         if (p.playlistId >= 0 && !ids.isEmpty()) {
             if (p.replace) savePlaylist(p.playlistId, {});
             const int before = library_->playlistTrackIds(p.playlistId).size();
@@ -162,6 +163,25 @@ MainWindow::MainWindow(QWidget *parent)
     });
 
     if (library_->open()) restoreSession();
+    auto *autosave = new QTimer(this);
+    connect(autosave, &QTimer::timeout, this, [this] { if (playback_->isPlaying()) saveSession(); });
+    autosave->start(5000);
+    connect(playback_, &PlaybackController::stateChanged, this, [this] { saveSession(); });
+    auto present = [this] {
+        QStringList found;
+        for (const QString &folder : musicFolders())
+            if (QDir(folder).exists() && !QDir(folder).isEmpty()) found << folder;
+        return found;
+    };
+    auto *drives = new QTimer(this);
+    connect(drives, &QTimer::timeout, this, [this, present, last = present()]() mutable {
+        const QStringList now = present();
+        if (now == last) return;
+        last = now;
+        scanLibrary();
+        refreshTracks();
+    });
+    drives->start(10000);
     // Deferred so that files given at launch are queued first.
     QTimer::singleShot(0, this, &MainWindow::scanLibrary);
     updateModes();
@@ -557,7 +577,7 @@ void MainWindow::buildUi()
     connect(view_, &QWidget::customContextMenuRequested, this, &MainWindow::showContextMenu);
     connect(view_, &TrackView::rowsMoved, this, &MainWindow::moveRows);
     connect(view_, &TrackView::filesDropped, this, [this](const QStringList &paths, int row) {
-        importInto(paths, activePlaylist(), search_->text().isEmpty() ? row : -1, false, false);
+        importInto(paths, source_ == Source::Playlist ? activePlaylist() : -1, search_->text().isEmpty() ? row : -1, false, false);
     });
     connect(view_, &TrackView::idsDropped, this, [this](const QVector<int> &ids, int row) {
         insertIntoPlaylist(activePlaylist(), ids, search_->text().isEmpty() ? row : -1);
@@ -583,8 +603,7 @@ void MainWindow::buildUi()
                                                        tabs_->tabText(tab)).trimmed();
             if (!name.isEmpty()) {
                 library_->renamePlaylist(id, name);
-                tabs_->setTabText(tab, name);
-                syncPlaylists();
+                reloadTabs(activePlaylist()); // shows the name actually stored
             }
         } else if (picked == remove
                    && QMessageBox::question(this, tr("Delete playlist"),
@@ -890,7 +909,15 @@ void MainWindow::playView(bool shuffled)
 
 void MainWindow::refreshTracks()
 {
+    if (!expanded_ && source_ == Source::Playlist && tabs_->currentIndex() > 0) {
+        const QSignalBlocker blocker(tabs_);
+        tabs_->setCurrentIndex(0);
+    }
     unfiltered_ = sourceTracks();
+    if (unfiltered_.isEmpty() && !openAlbum_.isEmpty()) {
+        openAlbum_.clear();
+        unfiltered_ = sourceTracks();
+    }
     const QString filter = search_->text().trimmed();
     QVector<Track> visible;
     sourceRows_.clear();
@@ -903,7 +930,15 @@ void MainWindow::refreshTracks()
         sourceRows_ << i;
         seconds += t.durationSeconds;
     }
+    const bool sameView = lastView_ == viewKey();
+    lastView_ = viewKey();
+    QVector<int> selected = sameView ? idsOf(selectedTracks()) : QVector<int>();
+    const int scrolled = view_->verticalScrollBar()->value();
     model_->setTracks(visible);
+    for (int i = 0; i < visible.size(); ++i)
+        if (selected.removeOne(visible.at(i).id))
+            view_->selectionModel()->select(model_->index(i), QItemSelectionModel::Select);
+    if (sameView) view_->verticalScrollBar()->setValue(scrolled);
     // Compact mode keeps the Now playing tab; Library mode lists playlists in the sidebar.
     tabRow_->setVisible(!expanded_);
     addTab_->hide();
@@ -1134,7 +1169,9 @@ void MainWindow::updateBackCard()
 {
     const QSettings s;
     const QVector<Track> found = library_->tracksByIds({s.value(QStringLiteral("back/track"), -1).toInt()});
-    backCard_->setVisible(source_ == Source::Playlist && (!expanded_ || activePlaylist() == 0) && !found.isEmpty());
+    backCard_->setVisible(source_ == Source::Playlist && (!expanded_ || activePlaylist() == 0) && !found.isEmpty()
+                          && QFileInfo::exists(found.first().path)
+                          && !(playback_->hasTrack() && playback_->current().id == found.first().id));
     if (found.isEmpty()) return;
     const QString key = s.value(QStringLiteral("back/key")).toString();
     QString from = tr("your last session");
@@ -1349,7 +1386,14 @@ void MainWindow::openPaths(const QStringList &paths)
 {
     // Opening from the file manager always means: start a fresh session now.
     // Saved playlists remain unchanged and the current queue is discarded.
-    importInto(paths, -1, -1, true, false);
+    // Some file managers send one launch per file, so gather them briefly.
+    const bool waiting = !opening_.isEmpty();
+    opening_ << paths;
+    if (waiting) return;
+    QTimer::singleShot(400, this, [this] {
+        importInto(opening_, -1, -1, true, false);
+        opening_.clear();
+    });
 }
 
 void MainWindow::chooseFiles()
@@ -1367,6 +1411,7 @@ void MainWindow::chooseFolder()
 
 void MainWindow::newPlaylist()
 {
+    setExpanded(true); // playlists are managed in Library mode
     const QString name = QInputDialog::getText(this, tr("New playlist"), tr("Name")).trimmed();
     if (name.isEmpty()) return;
     const int id = library_->createPlaylist(name);
@@ -1463,7 +1508,13 @@ void MainWindow::restoreSession()
     if (key.startsWith(QStringLiteral("playlist:")))
         list = library_->tracksByIds(library_->playlistTrackIds(key.section(':', 1).toInt()));
     int index = idsOf(list).indexOf(id);
-    if (index < 0) { // played from a library view or the queue
+    if (index < 0) {
+        QVector<int> saved;
+        for (const QString &v : s.value(QStringLiteral("playback/list")).toStringList()) saved << v.toInt();
+        list = library_->tracksByIds(saved);
+        index = idsOf(list).indexOf(id);
+    }
+    if (index < 0) { // played from the queue
         list = library_->tracksByIds({id});
         key.clear();
         index = 0;
@@ -1491,6 +1542,9 @@ void MainWindow::saveSession()
     for (const Track &t : playback_->queue()) queued << QString::number(t.id);
     s.setValue(QStringLiteral("playback/queue-ids"), queued);
     s.setValue(QStringLiteral("playback/context"), playback_->contextKey());
+    QStringList listed;
+    for (const Track &t : playback_->context()) listed << QString::number(t.id);
+    s.setValue(QStringLiteral("playback/list"), listed);
     s.setValue(QStringLiteral("playback/track"), playback_->current().id);
     s.setValue(QStringLiteral("playback/position"), playback_->position());
     s.remove(QStringLiteral("playback/queue")); // old title-only queue
@@ -1507,7 +1561,7 @@ void MainWindow::dropEvent(QDropEvent *event)
     acceptCopy(event);
     const QStringList paths = localPaths(event->mimeData());
     if (paths.isEmpty()) status_->setText(tr("Those files are not on this computer"));
-    importInto(paths, activePlaylist(), -1, false, false);
+    importInto(paths, source_ == Source::Playlist ? activePlaylist() : -1, -1, false, false);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)

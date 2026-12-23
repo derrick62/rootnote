@@ -83,6 +83,25 @@ int storeTrack(QSqlDatabase &db, const QString &path, ScanResult &result)
 
     const bool fresh = qAbs(QDateTime::currentSecsSinceEpoch() - modified) < 3;
     if (fresh) result.unsettled = true;
+    int moved = -1;
+    if (!existed && seconds > 0) {
+        QSqlQuery same(db);
+        same.prepare(QStringLiteral("SELECT id, path FROM tracks WHERE title = ? AND artist = ? AND album = ? AND duration_seconds = ?"));
+        for (const QVariant &v : {QVariant(title), QVariant(artist), QVariant(album), QVariant(seconds)}) same.addBindValue(v);
+        int matches = 0;
+        if (same.exec())
+            while (same.next())
+                if (!QFile::exists(same.value(1).toString())) { moved = same.value(0).toInt(); ++matches; }
+        same.finish();
+        if (matches != 1) moved = -1; // never guess between two
+        if (moved >= 0) {
+            QSqlQuery relink(db);
+            relink.prepare(QStringLiteral("UPDATE tracks SET path = ? WHERE id = ?"));
+            relink.addBindValue(path);
+            relink.addBindValue(moved);
+            if (!relink.exec()) moved = -1;
+        }
+    }
     QSqlQuery upsert(db);
     upsert.prepare(QStringLiteral(
         "INSERT INTO tracks(path, title, artist, album, genre, duration_seconds, album_artist, track_no, mtime, year, added_at) "
@@ -96,6 +115,7 @@ int storeTrack(QSqlDatabase &db, const QString &path, ScanResult &result)
         return -1;
     }
     if (existed) return oldId;
+    if (moved >= 0) return moved;
     ++result.added;
     return upsert.lastInsertId().toInt();
 }
@@ -320,8 +340,15 @@ QVector<Track> MusicLibrary::recentTracks(int limit) const
 
 QVector<Track> MusicLibrary::tracksByIds(const QVector<int> &ids) const
 {
+    QStringList wanted;
+    for (int id : ids) wanted << QString::number(id);
     QHash<int, Track> byId;
-    for (const Track &t : tracks()) byId.insert(t.id, t);
+    QSqlQuery q(QSqlDatabase::database(connection_));
+    q.exec(QStringLiteral("SELECT %1 FROM tracks WHERE id IN (%2)").arg(columns, wanted.join(QLatin1Char(','))));
+    while (q.next()) {
+        const Track t = readRow(q);
+        byId.insert(t.id, t);
+    }
     QVector<Track> out;
     for (int id : ids)
         if (byId.contains(id)) out << byId.value(id);
@@ -350,7 +377,12 @@ int MusicLibrary::createPlaylist(const QString &name)
 {
     QSqlQuery q(QSqlDatabase::database(connection_));
     q.prepare(QStringLiteral("INSERT INTO playlists(name) VALUES(?)"));
-    q.addBindValue(name);
+    QStringList taken{QStringLiteral("Now playing")};
+    for (const Playlist &p : playlists()) taken << p.name;
+    QString unique = name;
+    for (int n = 2; taken.contains(unique, Qt::CaseInsensitive); ++n)
+        unique = QStringLiteral("%1 (%2)").arg(name).arg(n);
+    q.addBindValue(unique);
     if (!q.exec()) {
         emit errorOccurred(q.lastError().text());
         return -1;
@@ -361,8 +393,14 @@ int MusicLibrary::createPlaylist(const QString &name)
 void MusicLibrary::renamePlaylist(int id, const QString &name)
 {
     QSqlQuery q(QSqlDatabase::database(connection_));
+    QStringList taken{QStringLiteral("Now playing")};
+    for (const Playlist &p : playlists())
+        if (p.id != id) taken << p.name;
+    QString unique = name;
+    for (int n = 2; taken.contains(unique, Qt::CaseInsensitive); ++n)
+        unique = QStringLiteral("%1 (%2)").arg(name).arg(n);
     q.prepare(QStringLiteral("UPDATE playlists SET name = ? WHERE id = ?"));
-    q.addBindValue(name);
+    q.addBindValue(unique);
     q.addBindValue(id);
     if (!q.exec()) emit errorOccurred(q.lastError().text());
 }

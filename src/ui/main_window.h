@@ -48,6 +48,8 @@ public:
     QWidget *side_ = nullptr;
     QListWidget *playlists_ = nullptr;
     void updateHeart();
+    QStringList opening_;
+    QString lastView_;
     void toggleFavorite();
     void syncPlaylists();
     bool eventFilter(QObject *watched, QEvent *event) override;

@@ -1,6 +1,8 @@
 #include "playback/playback_controller.h"
 
+#include <QAudioDevice>
 #include <QAudioOutput>
+#include <QMediaDevices>
 #include <QMediaMetaData>
 #include <QMediaPlayer>
 #include <QRandomGenerator>
@@ -11,6 +13,8 @@ PlaybackController::PlaybackController(QObject *parent)
     : QObject(parent), player_(new QMediaPlayer(this)), output_(new QAudioOutput(this))
 {
     player_->setAudioOutput(output_);
+    connect(new QMediaDevices(this), &QMediaDevices::audioOutputsChanged, this,
+            [this] { output_->setDevice(QMediaDevices::defaultAudioOutput()); });
     output_->setVolume(volume_ / 100.0f);
 
     connect(player_, &QMediaPlayer::positionChanged, this,
