@@ -23,6 +23,12 @@ Rootnote is a fast, local-first music player for Linux users who want the contro
 
 Someone can install Rootnote, select a music directory, find an album quickly, start playback, create a playlist, and control playback from their keyboard without reading documentation.
 
+## Current product scope
+
+The current product has moved beyond the initial MVP foundation. It supports compact and expanded presentation, persistent playlists, queue playback, favorites, library grouping, album browsing, embedded artwork, drag-and-drop import, file-manager launching, theme selection, custom accents, and core behavior tests.
+
+Advanced tag editing, smart playlists, MPRIS, ReplayGain, equalizer processing, crossfade, and Flatpak distribution remain future work unless explicitly added in a later implementation version.
+
 ## Product boundary
 
 Rootnote is a local-first desktop player. Streaming services, accounts, cloud synchronization, mobile clients, and social features are outside the first release. They must not complicate the core local-library experience.
