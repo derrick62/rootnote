@@ -17,6 +17,8 @@ main.cpp
 
 The current 0.1.4 UI also maintains a debounced folder watcher, scan-progress feedback, artist/album card views, and reversible playlist/queue edits.
 
+The UI stores a lightweight resume snapshot in `QSettings`: context key, track IDs, queue IDs, current track, and position. Restoring that snapshot is explicit through the Back to last session card so starting a fresh session remains effortless.
+
 Rootnote uses a layered structure:
 
 ```text

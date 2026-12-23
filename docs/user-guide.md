@@ -18,6 +18,8 @@ Rootnote opens in compact, playlist-first mode. You can:
 - Collapse the playlist with the playlist button or `Ctrl+P`
 - Use `Ctrl+L` to switch to the expanded library workspace
 
+Compact mode shows only the temporary **Now playing** session. Saved playlist tabs are intentionally hidden until Library mode is opened.
+
 ## Add music
 
 Use **Open files** or **Scan folder**, drag files/folders into Rootnote, or double-click an associated audio file in your file manager. Supported formats include MP3, FLAC, Ogg, WAV, M4A, and AAC, depending on the codecs installed on your system.
@@ -40,7 +42,11 @@ Library mode provides distinct views:
 
 The first playlist is the temporary **Now playing** session. It can be replaced when you start a new session without deleting saved playlists.
 
+When Rootnote has a previous listening context, the Now playing view shows a **Back to last session** card. Select it to restore the previous track, position, playlist context, and queue.
+
 Search filters the active view. Select an album card to view its tracks, then choose Play or Shuffle.
+
+To favorite tracks, right-click one or more tracks and choose **Add to favorites**. The same action becomes **Remove from favorites** for tracks already favorited.
 
 ## Playlists and queue
 

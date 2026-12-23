@@ -39,6 +39,11 @@ public:
     QTimer *changeTimer_ = nullptr;
     QVector<std::function<void()>> undo_;
     void watchFolders();
+    QToolButton *backCard_ = nullptr;
+    void rememberSession();
+    void updateBackCard();
+    void goBack();
+    void updateTabDot();
     void rememberPlaylist(int playlistId);
     void rememberQueue();
     void undo();
@@ -127,7 +132,7 @@ private:
     QLabel *artwork_ = nullptr, *title_ = nullptr, *subtitle_ = nullptr, *elapsed_ = nullptr,
            *total_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     SeekSlider *seek_ = nullptr, *volume_ = nullptr;
-    QToolButton *play_ = nullptr, *shuffle_ = nullptr, *repeat_ = nullptr, *queueButton_ = nullptr, *collapse_ = nullptr;
+    QToolButton *play_ = nullptr, *shuffle_ = nullptr, *repeat_ = nullptr, *queueButton_ = nullptr, *collapse_ = nullptr, *addTab_ = nullptr;
 };
 
 } // namespace Rootnote

@@ -24,6 +24,7 @@ public:
 
     void playFrom(const QVector<Track> &list, int index, const QString &contextKey);
     void restore(const QVector<Track> &list, int index, const QString &contextKey, qint64 position);
+    const QVector<Track> &context() const { return context_; }
     void updateContext(const QVector<Track> &list); // after the playing list is edited
 
     void togglePlay();

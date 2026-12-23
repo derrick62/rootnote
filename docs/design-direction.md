@@ -104,6 +104,8 @@ Required controls:
 
 The current track, artwork, progress, elapsed time, and playback state should be visible without navigating away from the playlist.
 
+The temporary Now playing tab may show a subtle active indicator while music is playing. A resume card may offer the previous listening context without forcing the user to restore it.
+
 ## Skin and layout system
 
 Rootnote should eventually support skins or layout presets. A skin controls presentation, not application behavior.

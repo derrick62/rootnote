@@ -109,6 +109,13 @@ Beta testers should focus on:
 
 Please include distribution, desktop environment, audio format, reproduction steps, and relevant terminal output when reporting an issue.
 
+## Rootnote 0.1.6 Beta
+
+- Compact mode now keeps the temporary **Now playing** tab visible.
+- Persistent playlist tabs remain hidden in compact mode.
+- The new-playlist button is available only in Library mode.
+- Switching back to compact mode returns to the Now playing session without changing saved playlists.
+
 ## Rootnote 0.1.4 Beta
 
 Rootnote 0.1.4 strengthens library management and everyday listening.

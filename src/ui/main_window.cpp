@@ -32,6 +32,7 @@
 #include <QTimer>
 #include <QSettings>
 #include <QShortcut>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -41,7 +42,7 @@
 namespace Rootnote {
 namespace {
 
-constexpr int artSize = 96;
+constexpr int artSize = 128;
 constexpr int queueWidth = 240;
 
 QToolButton *button(Theme::Glyph glyph, const QString &tip, QWidget *parent)
@@ -92,6 +93,13 @@ MainWindow::MainWindow(QWidget *parent)
                QSettings().value(QStringLiteral("ui/accent")).toString());
     buildUi();
     buildShortcuts();
+    auto *fade = new QTimer(this); // clears a message once it has been up for a while
+    connect(fade, &QTimer::timeout, this, [this, last = QString(), age = 0]() mutable {
+        age = status_->text() == last ? age + 1 : 0;
+        last = status_->text();
+        if (age >= 5) status_->clear();
+    });
+    fade->start(1000);
     watcher_ = new QFileSystemWatcher(this);
     changeTimer_ = new QTimer(this);
     changeTimer_->setSingleShot(true);
@@ -108,7 +116,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(library_, &MusicLibrary::errorOccurred, this,
             [this](const QString &m) { status_->setText(tr("Library error: %1").arg(m)); });
     connect(library_, &MusicLibrary::importFinished, this, [this](int request, const QVector<int> &ids, int added) {
-        status_->setText(ids.isEmpty() ? tr("No supported audio files found") : tr("Added %1 · %2 new to library").arg(ids.size()).arg(added));
+        status_->setText(ids.isEmpty() ? tr("No supported audio files found") : (added ? tr("New in library: %1").arg(added) : QString()));
         const Pending p = pending_.take(request);
         // External file-manager opens are a fresh temporary listening session.
         // They must not mutate the active saved playlist or inherit its queue.
@@ -140,6 +148,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(playback_, &PlaybackController::errorOccurred, this, [this](const QString &m) { status_->setText(m); });
     connect(playback_, &PlaybackController::stateChanged, this, [this](bool playing) {
         play_->setIcon(Theme::icon(playing ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::OnAccent));
+        updateTabDot();
     });
     connect(playback_, &PlaybackController::positionChanged, this, [this](qint64 position, qint64 duration) {
         if (duration <= 0) return;
@@ -213,6 +222,8 @@ void MainWindow::buildUi()
     seekRow->addWidget(elapsed_);
     seekRow->addWidget(seek_, 1);
     seekRow->addWidget(total_);
+    seek_->setMaximumWidth(720);
+    seekRow->addStretch();
     info->addLayout(seekRow);
 
     auto *controls = new QHBoxLayout;
@@ -236,8 +247,9 @@ void MainWindow::buildUi()
     controls->addWidget(play_);
     controls->addWidget(next);
     controls->addWidget(repeat_);
-    controls->addStretch();
+    controls->addSpacing(24);
     controls->addWidget(volume_);
+    controls->addStretch();
     info->addLayout(controls);
     outer->addWidget(header);
     header_ = header;
@@ -251,9 +263,10 @@ void MainWindow::buildUi()
     middle->setSpacing(1);
     sidebar_ = new QListWidget(root);
     sidebar_->setObjectName(QStringLiteral("sidebar"));
-    sidebar_->addItems({tr("Playlists"), tr("All tracks"), tr("Artists"), tr("Albums"), tr("Genres"),
+    sidebar_->addItems({tr("Listening"), tr("All tracks"), tr("Artists"), tr("Albums"), tr("Genres"),
                         tr("Folders"), tr("Favorites"), tr("Recently added")});
-    sidebar_->setFixedWidth(150);
+    sidebar_->setFixedWidth(170);
+    sidebar_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     sidebar_->setCurrentRow(0);
     sidebar_->hide();
     groups_ = new QListWidget(root);
@@ -273,10 +286,10 @@ void MainWindow::buildUi()
     tabs_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     tabs_->setDrawBase(false);
     tabs_->setContextMenuPolicy(Qt::CustomContextMenu);
-    auto *addTab = textButton(QStringLiteral("+"), tabRow_);
-    addTab->setToolTip(tr("New playlist (Ctrl+T)"));
+    addTab_ = textButton(QStringLiteral("+"), tabRow_);
+    addTab_->setToolTip(tr("New playlist (Ctrl+T)"));
     tabLayout->addWidget(tabs_);
-    tabLayout->addWidget(addTab);
+    tabLayout->addWidget(addTab_);
     tabLayout->addStretch();
     center->addWidget(tabRow_);
 
@@ -331,6 +344,12 @@ void MainWindow::buildUi()
     view_ = new TrackView(root);
     view_->setModel(model_);
     center->addWidget(view_, 1);
+    backCard_ = textButton(QString(), root);
+    backCard_->setObjectName(QStringLiteral("back"));
+    backCard_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    backCard_->hide();
+    connect(backCard_, &QToolButton::clicked, this, &MainWindow::goBack);
+    center->addWidget(backCard_);
     middle->addLayout(center, 1);
 
     queuePanel_ = new QWidget(root);
@@ -387,6 +406,7 @@ void MainWindow::buildUi()
         reloadTabs(0);
         status_->setText(tr("Saved playlist %1").arg(name));
     });
+    for (QToolButton *b : {saveAs_, queueButton_, add}) b->setObjectName(QStringLiteral("pill"));
     footerLayout->addWidget(saveAs_);
     footerLayout->addWidget(queueButton_);
     footerLayout->addWidget(add);
@@ -472,7 +492,7 @@ void MainWindow::buildUi()
     connect(tabs_, &QTabBar::tabBarClicked, this, [this](int tab) {
         if (tab >= 0 && source_ != Source::Playlist) sidebar_->setCurrentRow(0);
     });
-    connect(addTab, &QToolButton::clicked, this, &MainWindow::newPlaylist);
+    connect(addTab_, &QToolButton::clicked, this, &MainWindow::newPlaylist);
     connect(sidebar_, &QListWidget::currentRowChanged, this, [this](int row) {
         source_ = static_cast<Source>(row);
         openAlbum_.clear();
@@ -596,7 +616,10 @@ void MainWindow::setCollapsed(bool collapsed)
 
 void MainWindow::applyTheme()
 {
-    setStyleSheet(Theme::styleSheet());
+    setStyleSheet(Theme::styleSheet()
+                  + QStringLiteral("QToolButton#pill, QToolButton#back { background: %1; border-radius: 6px; padding: 5px 14px; }"
+                                   "QToolButton#back { margin: 8px; padding: 10px 14px; text-align: left; }")
+                        .arg(QColor(Theme::Raised).name()));
     for (QToolButton *b : findChildren<QToolButton *>())
         if (b->property("glyph").isValid())
             b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Text));
@@ -655,7 +678,6 @@ void MainWindow::reloadTabs(int selectId)
         while (tabs_->count()) tabs_->removeTab(0);
         // Playlist 0 is the current session; it is not a saved playlist.
         tabs_->setTabData(tabs_->addTab(tr("Now playing")), 0);
-        tabs_->setTabIcon(0, Theme::icon(Theme::Glyph::Play, Theme::Text));
         for (const Playlist &p : library_->playlists()) {
             const int i = tabs_->addTab(p.name);
             tabs_->setTabData(i, p.id);
@@ -827,7 +849,11 @@ void MainWindow::refreshTracks()
         seconds += t.durationSeconds;
     }
     model_->setTracks(visible);
-    tabRow_->setVisible(source_ == Source::Playlist || expanded_);
+    // Compact mode is always the temporary Now playing session. Persistent
+    // playlist tabs belong to Library mode only.
+    tabRow_->setVisible(true);
+    addTab_->setVisible(expanded_);
+    for (int i = 0; i < tabs_->count(); ++i) tabs_->setTabVisible(i, expanded_ || i == 0);
     view_->setEditable(source_ == Source::Playlist);
     view_->setPlaceholder(!filter.isEmpty() ? tr("Nothing matches \"%1\"").arg(filter)
                           : source_ == Source::Playlist ? tr("Drop music here\nor press Add to choose files and folders")
@@ -850,7 +876,7 @@ void MainWindow::refreshTracks()
         viewTitle_->setText(groups_->currentItem() ? groups_->currentItem()->data(Qt::UserRole + 1).toString() : QString());
     else if (sidebar_->currentItem())
         viewTitle_->setText(sidebar_->currentItem()->text());
-    saveAs_->setVisible(source_ == Source::Playlist && activePlaylist() == 0 && !unfiltered_.isEmpty());
+    saveAs_->setVisible(expanded_ && source_ == Source::Playlist && activePlaylist() == 0 && !unfiltered_.isEmpty());
     const bool album = source_ == Source::Albums && !openAlbum_.isEmpty() && !unfiltered_.isEmpty();
     albumCover_->setVisible(false);
     albumMeta_->setVisible(album);
@@ -876,6 +902,8 @@ void MainWindow::refreshTracks()
     if (source_ == Source::Favorites && visible.isEmpty() && filter.isEmpty())
         view_->setPlaceholder(tr("Right-click a track and choose Add to favorites"));
     updatePlayingRow();
+    updateBackCard();
+    updateTabDot();
 }
 
 void MainWindow::updatePlayingRow()
@@ -897,7 +925,9 @@ void MainWindow::updateHeader()
     const bool has = playback_->hasTrack();
     const Track &t = playback_->current();
     title_->setText(has ? t.title : tr("Nothing playing"));
-    subtitle_->setText(has ? QStringLiteral("%1 · %2").arg(t.artist, t.album) : tr("Double-click a track to start"));
+    static const QRegularExpression site(QStringLiteral("^\\s*(https?://)?(www\\.)?[\\w-]+\\.(com|net|org|info|zm|co\\.zm)/?\\s*$"),
+                                         QRegularExpression::CaseInsensitiveOption);
+    subtitle_->setText(has ? (site.match(t.album).hasMatch() ? t.artist : QStringLiteral("%1 · %2").arg(t.artist, t.album)) : tr("Double-click a track to start"));
     title_->setToolTip(title_->text());
     subtitle_->setToolTip(subtitle_->text());
     setWindowTitle(has ? QStringLiteral("%1 — Rootnote").arg(t.title) : QStringLiteral("Rootnote"));
@@ -1008,6 +1038,7 @@ void MainWindow::showContextMenu(const QPoint &pos)
 
 void MainWindow::startSession(const QVector<int> &ids)
 {
+    if (ids != library_->playlistTrackIds(0)) rememberSession();
     if (!library_->setPlaylistTracks(0, ids)) return;
     playback_->clearQueue();
     search_->clear();
@@ -1015,6 +1046,78 @@ void MainWindow::startSession(const QVector<int> &ids)
     tabs_->setCurrentIndex(0);
     refreshTracks();
     playback_->playFrom(library_->tracksByIds(ids), 0, QStringLiteral("playlist:0"));
+}
+
+// Where the listener was, kept across restarts.
+void MainWindow::rememberSession()
+{
+    if (!playback_->hasTrack()) return;
+    QStringList list, queued;
+    for (const Track &t : playback_->context()) list << QString::number(t.id);
+    for (const Track &t : playback_->queue()) queued << QString::number(t.id);
+    QSettings s;
+    s.setValue(QStringLiteral("back/key"), playback_->contextKey());
+    s.setValue(QStringLiteral("back/list"), list);
+    s.setValue(QStringLiteral("back/queue"), queued);
+    s.setValue(QStringLiteral("back/track"), playback_->current().id);
+    s.setValue(QStringLiteral("back/position"), playback_->position());
+}
+
+void MainWindow::updateBackCard()
+{
+    const QSettings s;
+    const QVector<Track> found = library_->tracksByIds({s.value(QStringLiteral("back/track"), -1).toInt()});
+    backCard_->setVisible(source_ == Source::Playlist && !found.isEmpty());
+    if (found.isEmpty()) return;
+    const QString key = s.value(QStringLiteral("back/key")).toString();
+    QString from = tr("your last session");
+    for (const Playlist &p : library_->playlists())
+        if (key == QStringLiteral("playlist:%1").arg(p.id)) from = p.name;
+    QString text = tr("↩  Back to %1 · %2 · %3").arg(from, found.first().title,
+                       formatTime(s.value(QStringLiteral("back/position")).toLongLong()));
+    backCard_->setText(text.replace(QLatin1Char('&'), QStringLiteral("&&")));
+}
+
+void MainWindow::goBack()
+{
+    const QSettings s;
+    const QString key = s.value(QStringLiteral("back/key")).toString();
+    const int track = s.value(QStringLiteral("back/track"), -1).toInt();
+    const qint64 position = s.value(QStringLiteral("back/position")).toLongLong();
+    QVector<int> ids, queued;
+    for (const QString &id : s.value(QStringLiteral("back/list")).toStringList()) ids << id.toInt();
+    for (const QString &id : s.value(QStringLiteral("back/queue")).toStringList()) queued << id.toInt();
+    const int playlist = key.startsWith(QStringLiteral("playlist:")) ? key.section(':', 1).toInt() : -1;
+    if (playlist > 0 && library_->playlistTrackIds(playlist).contains(track))
+        ids = library_->playlistTrackIds(playlist);
+    rememberSession(); // so the card can bring you back again
+    if (playlist == 0) library_->setPlaylistTracks(0, ids);
+    const QVector<Track> list = library_->tracksByIds(ids);
+    const int index = idsOf(list).indexOf(track);
+    if (index < 0) return;
+    const bool sameFile = playback_->current().path == list.at(index).path;
+    playback_->setQueue(library_->tracksByIds(queued));
+    playback_->restore(list, index, key, position);
+    if (sameFile) playback_->seek(position);
+    playback_->togglePlay();
+    if (playlist >= 0) reloadTabs(playlist);
+    else refreshTracks();
+}
+
+// A dot marks the current session while music is playing.
+void MainWindow::updateTabDot()
+{
+    if (!tabs_->count()) return;
+    QPixmap dot(12, 12);
+    dot.fill(Qt::transparent);
+    if (playback_->isPlaying()) {
+        QPainter p(&dot);
+        p.setRenderHint(QPainter::Antialiasing);
+        p.setPen(Qt::NoPen);
+        p.setBrush(QColor(Theme::Accent));
+        p.drawEllipse(2, 2, 8, 8);
+    }
+    tabs_->setTabIcon(0, QIcon(dot));
 }
 
 QStringList MainWindow::musicFolders() const
@@ -1180,7 +1283,10 @@ void MainWindow::setExpanded(bool expanded)
         compactSize_ = size();
         resize(qMax(width(), 1080), qMax(height(), 660));
     } else {
-        sidebar_->setCurrentRow(0); // back to the playlists
+        // Compact mode is intentionally Now playing only. Saved playlists
+        // remain available as soon as Library mode is reopened.
+        sidebar_->setCurrentRow(0);
+        tabs_->setCurrentIndex(0);
         groups_->hide();
         openAlbum_.clear();
         resize(compactSize_);
