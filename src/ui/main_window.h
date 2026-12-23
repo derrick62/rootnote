@@ -4,6 +4,7 @@
 #include "playback/playback_controller.h"
 
 #include <QHash>
+#include <QIcon>
 #include <QImage>
 #include <QMainWindow>
 
@@ -11,6 +12,7 @@ class QLabel;
 class QLineEdit;
 class QListWidget;
 class QMenu;
+class QTimer;
 class QToolButton;
 
 namespace Rootnote {
@@ -30,8 +32,9 @@ public:
     void openPaths(const QStringList &paths);
 
 protected:
+    void dragEnterEvent(QDragEnterEvent *event) override;
+    void dropEvent(QDropEvent *event) override;
     void closeEvent(QCloseEvent *event) override;
-    void resizeEvent(QResizeEvent *event) override;
 
 private:
     enum class Source { Playlist, AllTracks, Artists, Albums, Genres, Folders, Favorites, Recent };
@@ -39,6 +42,14 @@ private:
 
     void buildUi();
     void buildShortcuts();
+    void applyTheme();
+    void buildThemeMenu(QMenu *menu);
+    void reloadAlbums();
+    void loadNextCover();
+    void playView(bool shuffled);
+    QString currentGroup() const;
+    void chooseTheme(const QString &name, const QString &accent = QString());
+    void setCollapsed(bool collapsed);
     void restoreSession();
     void saveSession();
     void reloadTabs(int selectId);
@@ -77,19 +88,29 @@ private:
     QVector<int> sourceRows_;      // visible row -> row in unfiltered_
     QHash<int, Pending> pending_;
     bool expanded_ = false;
+    bool collapsed_ = false;
+    QSize compactSize_{720, 480};
+    QString openAlbum_;                   // empty while the cover grid shows
+    QListWidget *albums_ = nullptr;
+    QWidget *viewBar_ = nullptr;
+    QLabel *viewTitle_ = nullptr;
+    QToolButton *back_ = nullptr, *mode_ = nullptr;
+    QHash<QString, QIcon> covers_;        // album key -> artwork
+    QHash<QString, QString> coverQueue_;  // album key -> a track to read it from
+    QTimer *coverTimer_ = nullptr;
+    int fullHeight_ = 480;
     bool reduceMotion_ = false;
 
     TrackModel *model_ = nullptr;
     TrackView *view_ = nullptr;
     PlaylistTabs *tabs_ = nullptr;
-    QWidget *tabRow_ = nullptr, *queuePanel_ = nullptr;
+    QWidget *tabRow_ = nullptr, *queuePanel_ = nullptr, *header_ = nullptr, *body_ = nullptr;
     QListWidget *sidebar_ = nullptr, *groups_ = nullptr, *queueList_ = nullptr;
     QLineEdit *search_ = nullptr;
     QLabel *artwork_ = nullptr, *title_ = nullptr, *subtitle_ = nullptr, *elapsed_ = nullptr,
            *total_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     SeekSlider *seek_ = nullptr, *volume_ = nullptr;
-    QToolButton *play_ = nullptr, *shuffle_ = nullptr, *repeat_ = nullptr, *queueButton_ = nullptr;
-    QString fullTitle_, fullSubtitle_;
+    QToolButton *play_ = nullptr, *shuffle_ = nullptr, *repeat_ = nullptr, *queueButton_ = nullptr, *collapse_ = nullptr;
 };
 
 } // namespace Rootnote

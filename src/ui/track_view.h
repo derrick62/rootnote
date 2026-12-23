@@ -3,6 +3,7 @@
 #include "library/music_library.h"
 
 #include <QAbstractListModel>
+#include <QLabel>
 #include <QListView>
 #include <QSlider>
 #include <QStyledItemDelegate>
@@ -15,6 +16,7 @@ namespace Rootnote {
 inline const QString rowsMime = QStringLiteral("application/x-rootnote-rows");
 inline const QString idsMime = QStringLiteral("application/x-rootnote-ids");
 
+void acceptCopy(QDropEvent *event);
 QString formatTime(qint64 milliseconds);
 QStringList localPaths(const QMimeData *mime);
 QVector<int> draggedIds(const QMimeData *mime);
@@ -89,6 +91,16 @@ protected:
     void dragEnterEvent(QDragEnterEvent *event) override;
     void dragMoveEvent(QDragMoveEvent *event) override;
     void dropEvent(QDropEvent *event) override;
+};
+
+// Keeps the full text and shortens it to whatever width it currently has.
+class ElidedLabel final : public QLabel {
+    Q_OBJECT
+public:
+    using QLabel::QLabel;
+    QSize minimumSizeHint() const override { return {0, QLabel::minimumSizeHint().height()}; }
+protected:
+    void paintEvent(QPaintEvent *) override;
 };
 
 // A slider that jumps to the clicked point.

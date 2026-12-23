@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QImage>
 #include <QObject>
 #include <QString>
 #include <QStringList>
@@ -20,6 +21,9 @@ struct Playlist {
     int id = -1;
     QString name;
 };
+
+// Folder image if there is one, otherwise the picture inside the file.
+QImage coverFor(const QString &path);
 
 class MusicLibrary final : public QObject {
     Q_OBJECT

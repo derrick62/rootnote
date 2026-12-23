@@ -14,14 +14,19 @@
 #include <QUuid>
 
 #include <memory>
+#include <taglib/attachedpictureframe.h>
 #include <taglib/fileref.h>
+#include <taglib/flacfile.h>
+#include <taglib/id3v2tag.h>
+#include <taglib/mp4file.h>
+#include <taglib/mpegfile.h>
 #include <taglib/tag.h>
 
 namespace Rootnote {
 namespace {
 
 const QStringList audioExtensions = {QStringLiteral("mp3"), QStringLiteral("flac"), QStringLiteral("ogg"),
-                                     QStringLiteral("wav"), QStringLiteral("m4a"), QStringLiteral("aac")};
+                                     QStringLiteral("wav"), QStringLiteral("m4a"), QStringLiteral("aac"), QStringLiteral("opus"), QStringLiteral("m4b"), QStringLiteral("aiff")};
 
 const QString columns = QStringLiteral("id, path, title, artist, album, genre, duration_seconds, favorite");
 
@@ -126,6 +131,40 @@ void scan(const QString &databasePath, const QStringList &paths, ScanResult &res
 }
 
 } // namespace
+
+QImage coverFor(const QString &path)
+{
+    QImage image;
+    const QDir dir = QFileInfo(path).absoluteDir();
+    for (const char *name : {"cover.jpg", "cover.png", "folder.jpg", "folder.png", "front.jpg"})
+        if (image.load(dir.filePath(QString::fromLatin1(name)))) return image;
+
+    auto decode = [&image](const TagLib::ByteVector &data) {
+        image.loadFromData(reinterpret_cast<const uchar *>(data.data()), int(data.size()));
+    };
+    const QByteArray file = QFile::encodeName(path);
+    const QString suffix = QFileInfo(path).suffix().toLower();
+    if (suffix == QStringLiteral("mp3")) {
+        TagLib::MPEG::File mp3(file.constData());
+        if (mp3.hasID3v2Tag()) {
+            const auto frames = mp3.ID3v2Tag()->frameList("APIC");
+            if (!frames.isEmpty())
+                if (auto *picture = dynamic_cast<TagLib::ID3v2::AttachedPictureFrame *>(frames.front()))
+                    decode(picture->picture());
+        }
+    } else if (suffix == QStringLiteral("flac")) {
+        TagLib::FLAC::File flac(file.constData());
+        const auto pictures = flac.pictureList();
+        if (!pictures.isEmpty()) decode(pictures.front()->data());
+    } else if (suffix == QStringLiteral("m4a") || suffix == QStringLiteral("m4b")) {
+        TagLib::MP4::File mp4(file.constData());
+        if (mp4.tag() && mp4.tag()->contains("covr")) {
+            const auto covers = mp4.tag()->item("covr").toCoverArtList();
+            if (!covers.isEmpty()) decode(covers.front().data());
+        }
+    }
+    return image;
+}
 
 MusicLibrary::MusicLibrary(QObject *parent)
     : QObject(parent), connection_(QUuid::createUuid().toString())

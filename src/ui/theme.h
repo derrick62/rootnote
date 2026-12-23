@@ -6,23 +6,98 @@
 #include <QPainterPath>
 #include <QPixmap>
 #include <QString>
+#include <QVector>
+#include <cmath>
 
 // Tokens from docs/visual-system.md. Add new colours here, nowhere else.
 namespace Rootnote::Theme {
 
-inline const QString Background = QStringLiteral("#0e1015");
-inline const QString Surface    = QStringLiteral("#171a22");
-inline const QString Playlist   = QStringLiteral("#1d212b");
-inline const QString Raised     = QStringLiteral("#272d3a");
-inline const QString Divider    = QStringLiteral("#303746");
-inline const QString Accent     = QStringLiteral("#8b7cff");
-inline const QString Highlight  = QStringLiteral("#a99eff");
-inline const QString Text       = QStringLiteral("#f4f5f8");
-inline const QString Secondary  = QStringLiteral("#a5adbd");
-inline const QString Muted      = QStringLiteral("#6f7889");
-inline const QString PlayingRow = QStringLiteral("#302b55");
+inline QString Background, Surface, Playlist, Raised, Divider, Accent, Highlight, Text, Secondary,
+    Muted, PlayingRow, OnAccent;
 
-enum class Glyph { Play, Pause, Previous, Next, Shuffle, Repeat, RepeatOne, Menu };
+struct Palette {
+    const char *name;
+    // background, surface, playlist, raised, divider, accent, highlight,
+    // text, secondary, muted, playing row, text on accent
+    const char *c[12];
+};
+
+// To add a theme, add one row. It appears in the picker automatically.
+inline const QVector<Palette> &palettes()
+{
+    static const QVector<Palette> all = {
+        {"Copper",    {"#121110", "#1a1817", "#151413", "#262321", "#34302d", "#d08a5a", "#eaa878", "#f2ede8", "#b0a69d", "#7a716a", "#332519", "#17100b"}},
+        {"Verdigris", {"#0f1415", "#151c1d", "#111718", "#1f292a", "#2a3738", "#3fb8a0", "#72d5c1", "#e8efed", "#9db0ad", "#687b78", "#17322e", "#0a1413"}},
+        {"Graphite",  {"#111214", "#18191c", "#141518", "#24262a", "#313338", "#e3b341", "#f2cb6b", "#eeeff1", "#a9adb4", "#72767e", "#332c17", "#171204"}},
+        {"Ocean",     {"#0c1218", "#121a23", "#0f161e", "#1b2734", "#263546", "#3d9be9", "#77bdf5", "#e9f0f7", "#9fb0c2", "#697a8d", "#13304a", "#04111d"}},
+        {"Forest",    {"#101310", "#171b17", "#131713", "#222922", "#2f382f", "#8fb85a", "#aed07c", "#ecefe8", "#a7b09f", "#72796b", "#26331a", "#10160a"}},
+        {"Rose",      {"#151013", "#1d161a", "#181216", "#2a2025", "#3a2d34", "#e0708f", "#f098b0", "#f4ecef", "#b7a5ac", "#806f76", "#3a1d27", "#1d080e"}},
+        {"Violet",    {"#0e1015", "#171a22", "#1d212b", "#272d3a", "#303746", "#8b7cff", "#a99eff", "#f4f5f8", "#a5adbd", "#6f7889", "#302b55", "#0e1015"}},
+        {"Paper",     {"#f6f3ee", "#efebe4", "#fbf9f6", "#e4ded4", "#d8d1c5", "#b5432a", "#9c3520", "#221f1b", "#5d574e", "#8b847a", "#f3ded6", "#ffffff"}},
+        {"Daylight",  {"#f4f6f8", "#eaeef2", "#ffffff", "#dde3ea", "#cfd6df", "#1668c7", "#0f55a6", "#17202a", "#4f5c6b", "#7d8896", "#dcebfa", "#ffffff"}}};
+    return all;
+}
+
+inline double luminance(const QColor &c)
+{
+    auto channel = [](double v) { return v <= 0.04045 ? v / 12.92 : std::pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * channel(c.redF()) + 0.7152 * channel(c.greenF()) + 0.0722 * channel(c.blueF());
+}
+
+inline double contrast(const QColor &a, const QColor &b)
+{
+    const double x = luminance(a) + 0.05, y = luminance(b) + 0.05;
+    return x > y ? x / y : y / x;
+}
+
+// accent is optional: the person's own colour on top of the chosen theme.
+inline void use(const QString &name, const QString &accent = QString())
+{
+    const Palette *chosen = &palettes().first();
+    for (const Palette &p : palettes())
+        if (name == QLatin1String(p.name)) chosen = &p;
+    QString *slot[] = {&Background, &Surface, &Playlist, &Raised, &Divider, &Accent,
+                       &Highlight, &Text, &Secondary, &Muted, &PlayingRow, &OnAccent};
+    for (int i = 0; i < 12; ++i) *slot[i] = QString::fromLatin1(chosen->c[i]);
+
+    const QColor own(accent);
+    if (!own.isValid()) return;
+    const QColor base(Playlist);
+    const QColor row((own.red() + 4 * base.red()) / 5, (own.green() + 4 * base.green()) / 5,
+                     (own.blue() + 4 * base.blue()) / 5);
+    // Nudge the text version of the colour until it is readable.
+    const bool dark = luminance(base) < 0.4;
+    QColor readable = own;
+    for (int i = 0; i < 40 && contrast(readable, row) < 4.5; ++i) {
+        int hue, saturation, lightness;
+        readable.getHsl(&hue, &saturation, &lightness);
+        readable.setHsl(hue, saturation, qBound(0, lightness + (dark ? 6 : -6), 255));
+    }
+    Accent = own.name();
+    Highlight = readable.name();
+    PlayingRow = row.name();
+    OnAccent = contrast(own, Qt::white) > contrast(own, Qt::black) ? QStringLiteral("#ffffff")
+                                                                   : QStringLiteral("#000000");
+}
+
+inline QIcon swatch(const Palette &p)
+{
+    QPixmap pixmap(48, 48);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(QColor(p.c[4]), 2));
+    painter.setBrush(QColor(p.c[1]));
+    painter.drawRoundedRect(QRectF(1, 1, 46, 46), 6, 6);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(QColor(p.c[5]));
+    painter.drawRoundedRect(QRectF(8, 28, 32, 12), 3, 3);
+    painter.setBrush(QColor(p.c[7]));
+    painter.drawRoundedRect(QRectF(8, 10, 24, 5), 2, 2);
+    return QIcon(pixmap);
+}
+
+enum class Glyph { Play, Pause, Previous, Next, Shuffle, Repeat, RepeatOne, Menu, Palette, Collapse, Expand, Library };
 
 // Drawn in code so controls look the same whatever fonts are installed.
 inline QIcon icon(Glyph glyph, const QString &color)
@@ -74,6 +149,25 @@ inline QIcon icon(Glyph glyph, const QString &color)
             p.drawText(QRectF(10, 20, 44, 26), Qt::AlignCenter, QStringLiteral("1"));
         }
         break;
+    case Glyph::Library:
+        for (const QPointF &at : {QPointF(12, 12), QPointF(36, 12), QPointF(12, 36), QPointF(36, 36)})
+            p.fillRect(QRectF(at, QSizeF(16, 16)), c);
+        break;
+    case Glyph::Palette:
+        p.setPen(line);
+        p.drawEllipse(QRectF(10, 10, 44, 44));
+        p.setPen(Qt::NoPen);
+        p.setBrush(c);
+        for (const QPointF &dot : {QPointF(24, 24), QPointF(40, 24), QPointF(22, 40)}) p.drawEllipse(dot, 4, 4);
+        break;
+    case Glyph::Collapse:
+        p.setPen(line);
+        p.drawLine(18, 40, 32, 24); p.drawLine(32, 24, 46, 40);
+        break;
+    case Glyph::Expand:
+        p.setPen(line);
+        p.drawLine(18, 24, 32, 40); p.drawLine(32, 40, 46, 24);
+        break;
     case Glyph::Menu:
         p.setPen(line);
         for (int y : {18, 32, 46}) p.drawLine(14, y, 50, y);
@@ -95,19 +189,24 @@ inline QString styleSheet()
         "#title{font-size:16px;font-weight:600}"
         "#subtitle,#time,#summary{color:@secondary}"
         "#status{color:@muted}"
-        "#artwork{background:@raised;color:@highlight;border-radius:8px;font-size:36px}"
-        "QLineEdit{background:@bg;border:1px solid @divider;border-radius:6px;padding:5px}"
+        "#artwork{background:@raised;color:@highlight;border-radius:3px;font-size:36px}"
+        "QLineEdit{background:@bg;border:1px solid @divider;border-radius:3px;padding:5px}"
         "QLineEdit:focus{border-color:@accent}"
-        "QToolButton,QPushButton{background:transparent;border:0;border-radius:6px;padding:5px 9px}"
+        "QToolButton,QPushButton{background:transparent;border:0;border-radius:3px;padding:5px 9px}"
         "QToolButton:hover,QPushButton:hover{background:@raised}"
         "QToolButton:checked,QPushButton:checked{background:@playing;color:@highlight}"
         "QToolButton:disabled{color:@muted}"
         "QToolButton::menu-indicator{image:none}"
-        "#play{background:@accent;border-radius:18px}"
+        "#play{background:@accent;border-radius:4px}"
         "#play:hover{background:@highlight}"
         "QListView{background:@playlist;border:0;outline:0}"
-        "#sidebar,#groups,#queuePanel{background:@surface}"
-        "#sidebar::item,#groups::item{padding:7px 10px;border-radius:5px}"
+        "#sidebar,#groups,#queuePanel,#viewBar{background:@surface}"
+        "#albums{background:@playlist;padding:8px}"
+        "#albums::item{border-radius:3px;padding:6px}"
+        "#albums::item:hover{background:@raised}"
+        "#albums::item:selected{background:@playing;color:@highlight}"
+        "#viewTitle{font-size:15px;font-weight:600}"
+        "#sidebar::item,#groups::item{padding:7px 10px;border-radius:3px}"
         "#sidebar::item:selected,#groups::item:selected{background:@playing;color:@highlight}"
         "#queue{background:@surface}"
         "#queue::item{padding:6px}"
@@ -115,19 +214,19 @@ inline QString styleSheet()
         "QTabBar::tab{background:@surface;color:@secondary;padding:7px 14px;border:0;border-bottom:2px solid transparent}"
         "QTabBar::tab:selected{color:@text;border-bottom:2px solid @accent}"
         "QMenu{background:@raised;border:1px solid @divider;padding:4px}"
-        "QMenu::item{padding:6px 22px;border-radius:4px}"
+        "QMenu::item{padding:6px 22px;border-radius:3px}"
         "QMenu::item:selected{background:@playing}"
         "QSlider{background:transparent}"
         "QSlider::groove:horizontal{background:@divider;height:4px;border-radius:2px}"
         "QSlider::sub-page:horizontal{background:@accent;border-radius:2px}"
-        "QSlider::handle:horizontal{background:@highlight;width:12px;height:12px;margin:-4px 0;border-radius:6px}"
+        "QSlider::handle:horizontal{background:@highlight;width:12px;height:12px;margin:-4px 0;border-radius:3px}"
         "QScrollBar:vertical{background:transparent;width:8px}"
-        "QScrollBar::handle:vertical{background:@divider;border-radius:4px;min-height:24px}"
+        "QScrollBar::handle:vertical{background:@divider;border-radius:3px;min-height:24px}"
         "QScrollBar::add-line,QScrollBar::sub-line{height:0}");
     const QList<QPair<QString, QString>> tokens = {
         {"@bg", Background}, {"@surface", Surface}, {"@playlist", Playlist}, {"@playing", PlayingRow},
         {"@raised", Raised}, {"@divider", Divider}, {"@accent", Accent}, {"@highlight", Highlight},
-        {"@text", Text}, {"@secondary", Secondary}, {"@muted", Muted}};
+        {"@onaccent", OnAccent}, {"@text", Text}, {"@secondary", Secondary}, {"@muted", Muted}};
     for (const auto &t : tokens) s.replace(t.first, t.second);
     return s;
 }

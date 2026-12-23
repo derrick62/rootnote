@@ -8,11 +8,19 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QStyle>
+#include <QStylePainter>
 #include <QUrl>
 
 #include <algorithm>
 
 namespace Rootnote {
+
+void acceptCopy(QDropEvent *event)
+{
+    // Never "move": a file manager may delete the originals after a move.
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+}
 
 QString formatTime(qint64 milliseconds)
 {
@@ -169,7 +177,7 @@ bool TrackView::accepts(const QDropEvent *event) const
 
 void TrackView::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (accepts(event)) event->acceptProposedAction();
+    if (accepts(event)) acceptCopy(event);
 }
 
 int TrackView::rowAt(const QPoint &pos) const
@@ -183,7 +191,7 @@ void TrackView::dragMoveEvent(QDragMoveEvent *event)
 {
     if (!accepts(event)) return;
     dropRow_ = editable_ ? rowAt(event->position().toPoint()) : -1;
-    event->acceptProposedAction();
+    acceptCopy(event);
     viewport()->update();
 }
 
@@ -199,7 +207,7 @@ void TrackView::dropEvent(QDropEvent *event)
     dropRow_ = -1;
     viewport()->update();
     if (!accepts(event)) return;
-    event->acceptProposedAction();
+    acceptCopy(event);
     if (event->source() == this && event->mimeData()->hasFormat(rowsMime)) {
         QVector<int> rows;
         for (const QByteArray &part : event->mimeData()->data(rowsMime).split(','))
@@ -232,12 +240,12 @@ void TrackView::paintEvent(QPaintEvent *event)
 
 void PlaylistTabs::dragEnterEvent(QDragEnterEvent *event)
 {
-    if (event->mimeData()->hasUrls() || event->mimeData()->hasFormat(idsMime)) event->acceptProposedAction();
+    if (event->mimeData()->hasUrls() || event->mimeData()->hasFormat(idsMime)) acceptCopy(event);
 }
 
 void PlaylistTabs::dragMoveEvent(QDragMoveEvent *event)
 {
-    if (tabAt(event->position().toPoint()) >= 0) event->acceptProposedAction();
+    if (tabAt(event->position().toPoint()) >= 0) acceptCopy(event);
     else event->ignore();
 }
 
@@ -245,9 +253,16 @@ void PlaylistTabs::dropEvent(QDropEvent *event)
 {
     const int tab = tabAt(event->position().toPoint());
     if (tab < 0) return;
-    event->acceptProposedAction();
+    acceptCopy(event);
     if (event->mimeData()->hasUrls()) emit filesDroppedOnTab(tab, localPaths(event->mimeData()));
     else emit idsDroppedOnTab(tab, draggedIds(event->mimeData()));
+}
+
+void ElidedLabel::paintEvent(QPaintEvent *)
+{
+    QStylePainter p(this);
+    p.drawItemText(contentsRect(), Qt::AlignLeft | Qt::AlignVCenter, palette(), isEnabled(),
+                   fontMetrics().elidedText(text(), Qt::ElideRight, contentsRect().width()), foregroundRole());
 }
 
 void SeekSlider::mousePressEvent(QMouseEvent *event)
