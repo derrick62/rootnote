@@ -74,6 +74,7 @@ private:
     void buildUi();
     void buildShortcuts();
     void applyTheme();
+    void showPlaylistMenu(int tab);
     void buildThemeMenu(QMenu *menu);
     void reloadAlbums();
     void loadNextCover();

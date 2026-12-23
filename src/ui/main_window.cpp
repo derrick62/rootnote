@@ -149,10 +149,8 @@ MainWindow::MainWindow(QWidget *parent)
     connect(playback_, &PlaybackController::modesChanged, this, &MainWindow::updateModes);
     connect(playback_, &PlaybackController::artworkChanged, this, &MainWindow::updateArtwork);
     connect(playback_, &PlaybackController::errorOccurred, this, [this](const QString &m) { status_->setText(m); });
-    connect(playback_, &PlaybackController::audioOutputAvailable, this, [this](bool available) {
-        status_->setText(available ? tr("Audio output available — playback paused")
-                                   : tr("Audio output disconnected — playback paused"));
-    });
+    connect(playback_, &PlaybackController::outputLost, this,
+            [this] { status_->setText(tr("Audio output disconnected — playback paused")); });
     connect(playback_, &PlaybackController::stateChanged, this, [this](bool playing) {
         play_->setIcon(Theme::icon(playing ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::OnAccent));
         updateTabDot();
@@ -484,7 +482,7 @@ void MainWindow::buildUi()
     });
     connect(playlists_, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
         const int row = playlists_->indexAt(pos).row();
-        if (row >= 0) emit tabs_->customContextMenuRequested(tabs_->tabRect(row).center());
+        showPlaylistMenu(row); // hidden tabs have no position to click
     });
 
     setCentralWidget(root);
@@ -599,37 +597,40 @@ void MainWindow::buildUi()
     connect(tabs_, &PlaylistTabs::idsDroppedOnTab, this, [this](int tab, const QVector<int> &ids) {
         insertIntoPlaylist(tabs_->tabData(tab).toInt(), ids, -1);
     });
-    connect(tabs_, &QWidget::customContextMenuRequested, this, [this](const QPoint &pos) {
-        const int tab = tabs_->tabAt(pos);
-        if (tab < 0) return;
-        const int id = tabs_->tabData(tab).toInt();
-        QMenu m(this);
-        QAction *rename = m.addAction(tr("Rename…"));
-        QAction *remove = m.addAction(tr("Delete playlist"));
-        rename->setEnabled(id != 0);
-        remove->setEnabled(id != 0 && tabs_->count() > 2);
-        QAction *picked = m.exec(QCursor::pos());
-        if (picked == rename) {
-            const QString name = QInputDialog::getText(this, tr("Rename playlist"), tr("Name"), QLineEdit::Normal,
-                                                       tabs_->tabText(tab)).trimmed();
-            if (!name.isEmpty()) {
-                library_->renamePlaylist(id, name);
-                reloadTabs(activePlaylist()); // shows the name actually stored
-            }
-        } else if (picked == remove
-                   && QMessageBox::question(this, tr("Delete playlist"),
-                                            tr("Delete \"%1\"? The music files are not touched.").arg(tabs_->tabText(tab)))
-                          == QMessageBox::Yes) {
-            library_->deletePlaylist(id);
-            undo_.clear();
-            reloadTabs(-1);
-        }
-    });
+    connect(tabs_, &QWidget::customContextMenuRequested, this,
+            [this](const QPoint &pos) { showPlaylistMenu(tabs_->tabAt(pos)); });
     connect(queueButton_, &QToolButton::toggled, this, &MainWindow::setQueueVisible);
     connect(clear, &QToolButton::clicked, this, [this] {
         rememberQueue();
         playback_->clearQueue();
     });
+}
+
+void MainWindow::showPlaylistMenu(int tab)
+{
+    if (tab < 0) return;
+    const int id = tabs_->tabData(tab).toInt();
+    QMenu m(this);
+    QAction *rename = m.addAction(tr("Rename…"));
+    QAction *remove = m.addAction(tr("Delete playlist"));
+    rename->setEnabled(id != 0);
+    remove->setEnabled(id != 0 && tabs_->count() > 2);
+    QAction *picked = m.exec(QCursor::pos());
+    if (picked == rename) {
+        const QString name = QInputDialog::getText(this, tr("Rename playlist"), tr("Name"), QLineEdit::Normal,
+                                                   tabs_->tabText(tab)).trimmed();
+        if (!name.isEmpty()) {
+            library_->renamePlaylist(id, name);
+            reloadTabs(activePlaylist()); // shows the name actually stored
+        }
+    } else if (picked == remove
+               && QMessageBox::question(this, tr("Delete playlist"),
+                                        tr("Delete \"%1\"? The music files are not touched.").arg(tabs_->tabText(tab)))
+                      == QMessageBox::Yes) {
+        library_->deletePlaylist(id);
+        undo_.clear();
+        reloadTabs(-1);
+    }
 }
 
 // A grid of swatches, plus the person's own accent colour.
@@ -1376,7 +1377,8 @@ void MainWindow::savePlaylist(int playlistId, const QVector<int> &ids)
 
 void MainWindow::insertIntoPlaylist(int playlistId, const QVector<int> &ids, int row)
 {
-    if (playlistId < 0) return;
+    if (playlistId < 0 || ids.isEmpty()) return;
+    rememberPlaylist(playlistId);
     QVector<int> list = library_->playlistTrackIds(playlistId);
     int at = row < 0 ? list.size() : qMin(row, int(list.size()));
     for (int id : ids) list.insert(at++, id);
@@ -1453,9 +1455,9 @@ void MainWindow::chooseFolder()
 
 void MainWindow::newPlaylist()
 {
-    setExpanded(true); // playlists are managed in Library mode
     const QString name = QInputDialog::getText(this, tr("New playlist"), tr("Name")).trimmed();
     if (name.isEmpty()) return;
+    setExpanded(true); // playlists are managed in Library mode
     const int id = library_->createPlaylist(name);
     if (expanded_) sidebar_->setCurrentRow(0);
     reloadTabs(id);

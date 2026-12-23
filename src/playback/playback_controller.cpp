@@ -15,21 +15,7 @@ PlaybackController::PlaybackController(QObject *parent)
     player_->setAudioOutput(output_);
     audioOutputAvailable_ = !QMediaDevices::audioOutputs().isEmpty();
     auto *devices = new QMediaDevices(this);
-    connect(devices, &QMediaDevices::audioOutputsChanged, this, [this] {
-        // Bluetooth devices can disappear while a track is playing. Keep the
-        // player alive and preserve the current position; only replace the
-        // output when Qt reports a valid device.
-        const QList<QAudioDevice> outputs = QMediaDevices::audioOutputs();
-        if (outputs.isEmpty()) {
-            audioOutputAvailable_ = false;
-            pause();
-            emit audioOutputAvailable(false);
-            return;
-        }
-        output_->setDevice(QMediaDevices::defaultAudioOutput());
-        audioOutputAvailable_ = true;
-        emit audioOutputAvailable(true);
-    });
+    connect(devices, &QMediaDevices::audioOutputsChanged, this, &PlaybackController::handleOutputsChanged);
     output_->setVolume(volume_ / 100.0f);
 
     connect(player_, &QMediaPlayer::positionChanged, this,
@@ -64,6 +50,25 @@ PlaybackController::PlaybackController(QObject *parent)
 
 bool PlaybackController::isPlaying() const { return player_->playbackState() == QMediaPlayer::PlayingState; }
 qint64 PlaybackController::position() const { return pendingSeek_ > 0 ? pendingSeek_ : player_->position(); }
+
+void PlaybackController::handleOutputsChanged()
+{
+    const QList<QAudioDevice> outputs = QMediaDevices::audioOutputs();
+    const QByteArray inUse = output_->device().id();
+    bool present = false;
+    for (const QAudioDevice &device : outputs)
+        if (device.id() == inUse) present = true;
+
+    // Only losing the device we are playing on pauses. Plugging one in does not.
+    const bool lost = audioOutputAvailable_ && !present;
+    if (lost) pause(); // before moving, so nothing plays on the speakers
+    audioOutputAvailable_ = !outputs.isEmpty();
+
+    // Follow the system default, so Play uses a device that exists.
+    const QAudioDevice preferred = QMediaDevices::defaultAudioOutput();
+    if (!preferred.isNull() && preferred.id() != inUse) output_->setDevice(preferred);
+    if (lost) emit outputLost();
+}
 
 void PlaybackController::load(const Track &track, bool autoplay)
 {
@@ -190,7 +195,7 @@ void PlaybackController::previous()
 
 void PlaybackController::handleEnd()
 {
-    if (repeat_ == Repeat::One) {
+    if (repeat_ == Repeat::One && queue_.isEmpty()) { // queued tracks go first
         player_->setPosition(0);
         player_->play();
     } else {
@@ -224,7 +229,11 @@ void PlaybackController::togglePlay()
     else player_->pause();
 }
 
-void PlaybackController::pause() { player_->pause(); }
+void PlaybackController::pause()
+{
+    autoplay_ = false; // a late device error must not skip to the next track
+    player_->pause();
+}
 void PlaybackController::seek(qint64 position) { pendingSeek_ = 0; player_->setPosition(position); }
 
 void PlaybackController::setVolume(int volume)

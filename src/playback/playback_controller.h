@@ -62,9 +62,10 @@ signals:
     void stateChanged(bool playing);
     void artworkChanged(const QImage &artwork);
     void errorOccurred(const QString &message);
-    void audioOutputAvailable(bool available);
+    void outputLost(); // the device in use disappeared; playback is paused
 
 private:
+    void handleOutputsChanged();
     void load(const Track &track, bool autoplay);
     void playIndex(int index);
     int followingIndex();
