@@ -68,7 +68,8 @@ MainWindow::MainWindow(QWidget *parent)
             reloadGroups();
             return;
         }
-        if (p.playlistId < 0) status_->setText(tr("Library updated"));
+        if (p.playlistId < 0)
+            status_->setText(added > 0 ? tr("Library updated · %1 new").arg(added) : tr("Library up to date"));
         if (p.playlistId >= 0 && !ids.isEmpty()) {
             if (p.replace) savePlaylist(p.playlistId, {});
             const int before = library_->playlistTrackIds(p.playlistId).size();

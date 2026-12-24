@@ -197,6 +197,9 @@ void MainWindow::buildUi()
     tabLayout->addWidget(tabs_);
     tabLayout->addWidget(addTab_);
     tabLayout->addStretch();
+    auto *tabRefresh = button(Theme::Glyph::Refresh, tr("Rescan library (F5)"), tabRow_);
+    connect(tabRefresh, &QToolButton::clicked, this, &MainWindow::scanLibrary);
+    tabLayout->addWidget(tabRefresh);
     center->addWidget(tabRow_);
 
     search_ = new QLineEdit(root);
@@ -257,8 +260,11 @@ void MainWindow::buildUi()
         sortAscending_ = !sortAscending_;
         onSortChanged();
     });
+    auto *viewRefresh = button(Theme::Glyph::Refresh, tr("Rescan library (F5)"), viewBar_);
+    connect(viewRefresh, &QToolButton::clicked, this, &MainWindow::scanLibrary);
     barLayout->addWidget(sortBox_);
     barLayout->addWidget(sortDir_);
+    barLayout->addWidget(viewRefresh);
     barLayout->addWidget(playAll);
     barLayout->addWidget(shuffleAll);
     viewBar_->setMinimumHeight(44);
@@ -537,6 +543,7 @@ void MainWindow::buildUi()
     // The menu holds actions. Anything set once and left alone lives in Settings.
     auto *menu = new QMenu(this);
     menu->addActions(addMenu->actions());
+    menu->addAction(tr("Rescan library (F5)"), this, &MainWindow::scanLibrary);
     QMenu *lists = menu->addMenu(tr("Playlists"));
     lists->addAction(tr("New playlist"), this, &MainWindow::newPlaylist);
     lists->addAction(tr("New smart playlist…"), this, &MainWindow::createSmartPlaylist);
@@ -690,6 +697,8 @@ void MainWindow::buildShortcuts()
     add(Qt::CTRL | Qt::Key_U, [this] { setCollapsed(false); queueButton_->toggle(); });
     add(Qt::CTRL | Qt::Key_T, [this] { newPlaylist(); });
     add(Qt::CTRL | Qt::Key_O, [this] { chooseFiles(); });
+    add(Qt::Key_F5, [this] { scanLibrary(); });
+    add(Qt::CTRL | Qt::Key_R, [this] { scanLibrary(); });
     add(Qt::CTRL | Qt::Key_S, [this] { playback_->setShuffle(!playback_->shuffle()); });
     add(Qt::CTRL | Qt::Key_E, [this] { openEqualizer(); });
     add(Qt::CTRL | Qt::Key_Y, [this] { setLyricsVisible(!lyricsView_->isVisible()); });

@@ -546,9 +546,10 @@ private slots:
         QApplication::sendEvent(&slider, &up);
         QCOMPARE(spy.count(), 0);
 
-        // Volume / VolumeMuted vector icons render non-null pixmaps
+        // Volume / VolumeMuted / Refresh vector icons render non-null pixmaps
         QVERIFY(!Theme::icon(Theme::Glyph::Volume, QStringLiteral("#ffffff")).pixmap(16, 16).isNull());
         QVERIFY(!Theme::icon(Theme::Glyph::VolumeMuted, QStringLiteral("#888888")).pixmap(16, 16).isNull());
+        QVERIFY(!Theme::icon(Theme::Glyph::Refresh, QStringLiteral("#ffffff")).pixmap(16, 16).isNull());
     }
 };
 

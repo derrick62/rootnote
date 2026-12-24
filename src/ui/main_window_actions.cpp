@@ -186,7 +186,25 @@ void MainWindow::chooseFiles()
 void MainWindow::chooseFolder()
 {
     const QString folder = QFileDialog::getExistingDirectory(this, tr("Add music folder"));
-    if (!folder.isEmpty()) importInto({folder}, activePlaylist(), -1, false, false);
+    if (folder.isEmpty()) return;
+
+    // Remember this folder so auto-detection (QFileSystemWatcher) and manual rescans keep it fresh.
+    const QString clean = QDir::cleanPath(folder);
+    QStringList folders = musicFolders();
+    bool alreadyCovered = false;
+    for (const QString &f : folders) {
+        const QString existing = QDir::cleanPath(f);
+        if (clean == existing || clean.startsWith(existing + QLatin1Char('/'))) {
+            alreadyCovered = true;
+            break;
+        }
+    }
+    if (!alreadyCovered) {
+        folders << clean;
+        QSettings().setValue(QStringLiteral("library/folders"), folders);
+    }
+    watchFolders();
+    importInto({folder}, activePlaylist(), -1, false, false);
 }
 
 void MainWindow::newPlaylist()
@@ -374,7 +392,8 @@ void MainWindow::showShortcuts()
         {tr("Ctrl+F / /"), tr("Search (Enter plays top match)")}, {tr("Ctrl+J"), tr("Jump to playing track")},
         {tr("Ctrl+L"), tr("Library mode")}, {tr("Ctrl+P"), tr("Show or hide playlist")},
         {tr("Ctrl+U"), tr("Up next")}, {tr("Ctrl+Y"), tr("Lyrics")}, {tr("Ctrl+E"), tr("Equalizer")},
-        {tr("Ctrl+T"), tr("New playlist")}, {tr("Ctrl+O"), tr("Add files")}, {tr("Ctrl+Z"), tr("Undo")},
+        {tr("Ctrl+T"), tr("New playlist")}, {tr("Ctrl+O"), tr("Add files")},
+        {tr("F5 / Ctrl+R"), tr("Rescan library")}, {tr("Ctrl+Z"), tr("Undo")},
         {tr("Delete"), tr("Remove selected")}, {tr("Ctrl+,"), tr("Settings")}, {tr("Ctrl+Q"), tr("Quit")}};
     QString table = QStringLiteral("<table cellpadding='3'>");
     for (const auto &k : keys)
