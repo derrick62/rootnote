@@ -55,20 +55,22 @@ If the desktop environment forces a Qt platform theme during headless testing, r
 QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= ctest --test-dir build --output-on-failure
 ```
 
-The test suite covers stable IDs during rescans, duration extraction, favorites, playlist ordering, queue transitions, repeat, shuffle, and playback-context edits.
+The test suite (`tests/test_core.cpp`, 17 test cases) covers stable IDs during rescans, duration extraction, favorites, playlist ordering, queue transitions, repeat, shuffle, playback-context edits, ReplayGain math & clipping prevention, 10-band EQ DSP & presets, gapless & crossfade transitions, library sorting, `.m3u`/`.m3u8` round-trip, TagLib tag editing, smart playlists, `.lrc`/LRCLIB lyrics parsing & saving, `ffmpeg` audio conversion, and scrobbler rules & offline queue.
 
 ## Current UI modes
 
-- Compact mode is the default playlist-first player.
+- Compact mode (`580×440` default, bounded `480×340`–`760×680`) is the default playlist-first player.
 - `Ctrl+P` collapses or restores the playlist/player body.
-- `Ctrl+L` toggles the expanded library workspace.
-- The theme menu supports built-in palettes and a custom accent color.
-- Albums can be browsed as artwork cards and opened into an album track view.
+- `Ctrl+L` toggles the expanded library workspace (`1100×700` default, minimum `880×560`, maximizable).
+- `Ctrl+E` opens the 10-band Equalizer; `Ctrl+Y` toggles the Lyrics drawer; `Ctrl+,` opens Settings.
+- The themed frameless shell adapts to all built-in palettes and custom accent colors.
 
 ## Current packaging
 
-The desktop entry registers common audio MIME types, supports file arguments, and installs the scalable Rootnote SVG icon. A future release should add a Debian control directory or CPack configuration and document runtime dependencies separately from development dependencies.
+`packaging/build-deb.sh` builds `dist/rootnote_<version>_amd64.deb` using `packaging/debian/control`, registering audio/video MIME associations and installing the scalable Rootnote SVG icon.
 
-## 0.1.4 implementation notes
+## 0.2.0 implementation notes
 
-The current library layer watches configured folders, debounces change events, emits scan progress, preserves missing database rows, and stores album artist, track number, and year metadata. The UI adds artist cards, album/artist detail views, drag-reordered queues, and a small undo stack for playlist and queue edits. MPRIS is implemented in `src/platform/` through Qt D-Bus.
+- `PlaybackController` uses dual GStreamer 1.0 decks (`gstreamer-1.0` + `equalizer-10bands`) and `main.cpp` defaults `QT_AUDIO_BACKEND=pulseaudio` to avoid Qt 6.11's native PipeWire Bluetooth disconnect segfault.
+- `MainWindow` is split into `main_window.cpp`, `main_window_build.cpp`, `main_window_appearance.cpp`, `main_window_browse.cpp`, `main_window_player.cpp`, `main_window_session.cpp`, and `main_window_actions.cpp`.
+- Dedicated dialogs live in `src/ui/` (`equalizer_dialog`, `tag_editor_dialog`, `smart_playlist_dialog`, `convert_dialog`, `scrobble_dialog`, `settings_dialog`).

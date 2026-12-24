@@ -75,6 +75,8 @@ QVariant TrackModel::data(const QModelIndex &index, int role) const
     case PlayingRole: return index.row() == playing_;
     case MissingRole: return missing_.at(index.row());
     case FavoriteRole: return t.favorite;
+    case AlbumRole: return t.album == QStringLiteral("Unknown album") ? QString() : t.album;
+    case YearRole: return t.year > 0 ? QString::number(t.year) : QString();
     case Qt::ToolTipRole:
         return missing_.at(index.row()) ? tr("File not found: %1").arg(t.path)
                                         : QStringLiteral("%1\n%2 · %3").arg(t.title, t.artist, t.album);
@@ -138,7 +140,17 @@ void TrackDelegate::paint(QPainter *p, const QStyleOptionViewItem &option, const
     p->setPen(side);
     p->drawText(time, Qt::AlignVCenter | Qt::AlignRight, index.data(TrackModel::DurationRole).toString());
 
-    const QRect body(number.right() + 10, r.top(), time.left() - number.right() - 20, r.height());
+    QRect body(number.right() + 10, r.top(), time.left() - number.right() - 20, r.height());
+    if (columns && r.width() >= 640) {
+        const QRect year(time.left() - 66, r.top(), 46, r.height());
+        const int albumWidth = (year.left() - body.left()) * 45 / 100;
+        const QRect album(year.left() - albumWidth - 12, r.top(), albumWidth, r.height());
+        p->setPen(side);
+        p->drawText(album, Qt::AlignVCenter,
+                    p->fontMetrics().elidedText(index.data(TrackModel::AlbumRole).toString(), Qt::ElideRight, album.width()));
+        p->drawText(year, Qt::AlignVCenter | Qt::AlignRight, index.data(TrackModel::YearRole).toString());
+        body.setRight(album.left() - 16);
+    }
     QString title = index.data(TrackModel::TitleRole).toString();
     if (index.data(TrackModel::FavoriteRole).toBool()) title.prepend(QStringLiteral("★ "));
     if (dense) {

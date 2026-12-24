@@ -3,6 +3,7 @@
 #include <functional>
 class QFileSystemWatcher;
 
+#include "library/lyrics.h"
 #include "library/music_library.h"
 #include "playback/playback_controller.h"
 
@@ -10,18 +11,26 @@ class QFileSystemWatcher;
 #include <QIcon>
 #include <QImage>
 #include <QMainWindow>
+#include <QSet>
 
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QMenu;
+class QNetworkAccessManager;
+class QThread;
 class QTimer;
 class QToolButton;
 class QVBoxLayout;
 
 namespace Rootnote {
 
+class EqualizerDialog;
+class SettingsDialog;
 class PlaylistTabs;
+class Scrobbler;
+class TrackBanner;
 class SeekSlider;
 class TrackModel;
 class TrackView;
@@ -31,6 +40,7 @@ class MainWindow final : public QMainWindow {
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
+    ~MainWindow() override;
 
     // Files given on the command line, by the file manager or by a second launch.
     void startSession(const QVector<int> &ids);
@@ -70,15 +80,23 @@ protected:
     void changeEvent(QEvent *event) override;
 
 private:
-    enum class Source { Playlist, AllTracks, Artists, Albums, Genres, Folders, Favorites, Recent };
+    enum class Source { Playlist, AllTracks, Artists, Albums, Genres, Folders, Favorites, Recent, SmartPlaylist };
+    enum class LayoutPreset { Classic, CompactDense, Spacious, MiniPlayer };
     struct Pending { int playlistId; int row; bool play; bool replace; };
 
     void buildUi();
     void buildShortcuts();
     void applyTheme();
     void updateShellChrome();
+    void applyWindowBounds();
     Qt::Edges resizeEdges(const QPoint &pos) const;
-    void showPlaylistMenu(int tab);
+    void applyLayout(LayoutPreset preset);
+    void refreshLyrics();
+    void updateLyricsPosition(qint64 positionMs);
+    void setLyricsVisible(bool visible);
+    void fetchLyricsForCurrent();
+    void showTrackBanner(bool forcePreview = false);
+    void convertSelectedTracks();
     void buildThemeMenu(QMenu *menu);
     void reloadAlbums();
     void loadNextCover();
@@ -96,6 +114,7 @@ private:
     void updateModes();
     void updatePlayingRow();
     void refreshQueue();
+    void placeQueueButton();
     void showContextMenu(const QPoint &pos);
 
     void importInto(const QStringList &paths, int playlistId, int row, bool play, bool replace);
@@ -111,6 +130,15 @@ private:
     void setExpanded(bool expanded);
     void setQueueVisible(bool visible);
     void showSearch(bool visible);
+    void openEqualizer();
+    void openSettings(int page);
+    void showShortcuts();
+    void showAbout();
+    void editSelectedTags();
+    void createSmartPlaylist();
+    void editSmartPlaylist(int id);
+    void importM3uPlaylist(const QString &filePath = QString());
+    void exportPlaylist(const QString &defaultName, const QVector<Track> &tracks);
 
     int activePlaylist() const;
     QString viewKey() const;
@@ -125,7 +153,8 @@ private:
     QHash<int, Pending> pending_;
     bool expanded_ = false;
     bool collapsed_ = false;
-    QSize compactSize_{720, 480};
+    QSize compactSize_{580, 440};
+    QSize librarySize_{1100, 700};
     QString openAlbum_;                   // empty while the cover grid shows
     QListWidget *albums_ = nullptr;
     QWidget *viewBar_ = nullptr;
@@ -134,6 +163,9 @@ private:
     QHash<QString, QIcon> covers_;        // album key -> artwork
     QHash<QString, QString> coverQueue_;  // album key -> a track to read it from
     QTimer *coverTimer_ = nullptr;
+    QThread *coverThread_ = nullptr;
+    QSet<QString> coverMissing_;          // album keys with no artwork
+    QTimer *searchTimer_ = nullptr;
     int fullHeight_ = 480;
     bool reduceMotion_ = false;
 
@@ -143,6 +175,19 @@ private:
     QToolButton *minimize_ = nullptr, *maximize_ = nullptr, *closeBtn_ = nullptr;
     QPoint dragOffset_;
     bool dragging_ = false;
+    int artSize_ = 112;
+    LayoutPreset layoutPreset_ = LayoutPreset::Classic;
+
+    QWidget *lyricsPanel_ = nullptr;
+    QListWidget *lyricsList_ = nullptr;
+    QToolButton *fetchLyrics_ = nullptr, *lyricsAutoScroll_ = nullptr;
+    QNetworkAccessManager *lyricsNet_ = nullptr;
+    LyricsData currentLyrics_;
+    int activeLyricRow_ = -1;
+    bool lyricsAutoScrollEnabled_ = true;
+    TrackBanner *banner_ = nullptr;
+    Scrobbler *scrobbler_ = nullptr;
+
     TrackModel *model_ = nullptr;
     TrackView *view_ = nullptr;
     PlaylistTabs *tabs_ = nullptr;
@@ -153,6 +198,13 @@ private:
            *total_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     SeekSlider *seek_ = nullptr, *volume_ = nullptr;
     QToolButton *play_ = nullptr, *shuffle_ = nullptr, *repeat_ = nullptr, *queueButton_ = nullptr, *collapse_ = nullptr, *addTab_ = nullptr;
+    EqualizerDialog *eqDialog_ = nullptr;
+    SettingsDialog *settings_ = nullptr;
+    QComboBox *sortBox_ = nullptr;
+    QToolButton *sortDir_ = nullptr;
+    SortField sortField_ = SortField::Default;
+    bool sortAscending_ = true;
+    int activeSmartId_ = -1;
 };
 
 } // namespace Rootnote

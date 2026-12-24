@@ -24,6 +24,14 @@ The third implementation added compact-player collapse, `Ctrl+P`, persistent col
 
 The fourth implementation added embedded artwork extraction for MP3, FLAC, and M4A, album cards, album detail views, play/shuffle album actions, improved library grouping, album counts, responsive cover loading, and a Library-mode toggle.
 
+## 0.1.x Beta series
+
+The 0.1.x beta releases introduced Debian `.deb` packaging, live folder watching with debounced rescans, artist and album card views, drag-reordered queues, undo (`Ctrl+Z`), MPRIS D-Bus controls, session resume (*Back to last session*), and Linux Bluetooth disconnect stability.
+
+## 0.2.0 Beta
+
+Rootnote 0.2.0 upgraded the audio core to a dual-deck GStreamer 1.0 engine (equal-power crossfade, gapless playback, ReplayGain, and a live 10-band equalizer), added library sorting, `.m3u`/`.m3u8` import/export, TagLib tag & cover editing, smart playlists, synced `.lrc`/LRCLIB lyrics with auto-scroll, customizable layouts, a dedicated Settings dialog, `ffmpeg` audio conversion, opt-in ListenBrainz/Last.fm scrobbling, and a unified themed rounded shell with purpose-driven Compact and Library window bounds.
+
 ## Current state
 
-The current project is the v4 implementation plus the polished Rootnote application icon and the accumulated project documentation. The compact player remains the product identity; the library workspace is the richer management mode.
+The current project is the 0.2.0 beta release with a modular `MainWindow` architecture, 17 automated core tests, and Debian `amd64` packaging. Compact mode remains the focused playlist-first identity; Library mode is the expanded collection workspace.

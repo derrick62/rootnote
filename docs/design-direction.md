@@ -106,6 +106,14 @@ The current track, artwork, progress, elapsed time, and playback state should be
 
 The temporary Now playing tab may show a subtle active indicator while music is playing. A resume card may offer the previous listening context without forcing the user to restore it.
 
+## App shell and mode sizing
+
+Rootnote uses a unified frameless themed shell (`10px` rounded corners when unmaximized, `0px` when maximized) with an integrated title bar carrying the Rootnote logo at the far left so window chrome always matches the active color palette.
+
+Window dimensions reinforce the identity of each mode:
+- **Compact Mode:** default `580 × 440`, bounded between `480 × 340` and `760 × 680` (not maximizable, preserving its compact player character).
+- **Library Mode:** default `1100 × 700`, minimum `880 × 560`, freely resizable and maximizable.
+
 ## Skin and layout system
 
 Rootnote should eventually support skins or layout presets. A skin controls presentation, not application behavior.
