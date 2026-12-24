@@ -166,12 +166,13 @@ void MainWindow::refreshLyrics()
     const LyricsData data = t.id >= 0 ? loadLyricsForTrack(t.path) : LyricsData{};
     lyricsView_->setTrack(t, t.id >= 0 ? coverFor(t.path) : QImage(), data, playback_->position(), playback_->isPlaying());
 
-    // Automatically fetch synced lyrics when the Lyrics window is open and none are saved yet.
-    if (lyricsView_->isVisible() && t.id >= 0 && data.isEmpty()
+    // Automatically fetch synced lyrics when the Lyrics window is open and the track
+    // either has no lyrics yet or only has unsynced/plain lyrics (e.g. embedded USLT / .txt).
+    if (lyricsView_->isVisible() && t.id >= 0 && !data.synced && !data.instrumental
         && QSettings().value(QStringLiteral("ui/lyrics-autofetch"), true).toBool()
         && !lyricsAutoFetched_.contains(t.path)) {
         lyricsAutoFetched_.insert(t.path);
-        fetchLyricsForCurrent(false);
+        fetchLyricsForCurrent(false, /*upgradeOnly=*/!data.isEmpty());
     }
 }
 
@@ -212,7 +213,7 @@ void MainWindow::nudgeLyricsOffset(int newOffsetMs)
                          .arg(secs, 0, 'f', 1));
 }
 
-void MainWindow::fetchLyricsForCurrent(bool pickVersion)
+void MainWindow::fetchLyricsForCurrent(bool pickVersion, bool upgradeOnly)
 {
     if (!playback_->hasTrack()) {
         status_->setText(tr("Play a track to fetch lyrics"));
@@ -220,22 +221,23 @@ void MainWindow::fetchLyricsForCurrent(bool pickVersion)
     }
     const Track track = playback_->current();
     if (!lyricsNet_) lyricsNet_ = new QNetworkAccessManager(this);
-    if (lyricsView_) lyricsView_->setBusy(true, tr("Searching LRCLIB…"));
-    status_->setText(tr("Fetching lyrics for %1…").arg(track.title));
+    if (lyricsView_ && !upgradeOnly) lyricsView_->setBusy(true, tr("Searching LRCLIB…"));
+    if (!upgradeOnly) status_->setText(tr("Fetching lyrics for %1…").arg(track.title));
 
-    auto applyMatch = [this, track](const LrclibMatch &m) {
+    auto applyMatch = [this, track, upgradeOnly](const LrclibMatch &m) {
         const bool synced = !m.syncedLyrics.isEmpty();
+        if (upgradeOnly && !synced) return; // Keep existing plain lyrics if online has no synced version.
         const QString text = synced ? m.syncedLyrics
                            : !m.plainLyrics.isEmpty() ? m.plainLyrics
                            : m.instrumental ? QStringLiteral("[Instrumental]") : QString();
         if (text.isEmpty()) {
-            status_->setText(tr("No lyrics found online"));
+            if (!upgradeOnly) status_->setText(tr("No lyrics found online"));
             return;
         }
         QString err;
         const QString saved = saveLyricsForTrack(track.path, text, synced, &err);
         if (saved.isEmpty()) {
-            status_->setText(err.isEmpty() ? tr("Could not save lyrics") : err);
+            if (!upgradeOnly) status_->setText(err.isEmpty() ? tr("Could not save lyrics") : err);
             return;
         }
         if (playback_->hasTrack() && playback_->current().path == track.path) refreshLyrics();
@@ -243,7 +245,7 @@ void MainWindow::fetchLyricsForCurrent(bool pickVersion)
                          : synced ? tr("Saved synced lyrics") : tr("Saved lyrics"));
     };
 
-    auto runSearch = [this, track, pickVersion, applyMatch](const LrclibMatch &plainFallback = {}) {
+    auto runSearch = [this, track, pickVersion, upgradeOnly, applyMatch](const LrclibMatch &plainFallback = {}) {
         QUrl url(QStringLiteral("https://lrclib.net/api/search"));
         QUrlQuery q;
         q.addQueryItem(QStringLiteral("track_name"), track.title);
@@ -253,18 +255,20 @@ void MainWindow::fetchLyricsForCurrent(bool pickVersion)
         QNetworkRequest req(url);
         req.setRawHeader("User-Agent", "Rootnote/0.2.0 (https://github.com/derrick62/rootnote)");
         QNetworkReply *reply = lyricsNet_->get(req);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, track, pickVersion, applyMatch, plainFallback] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, track, pickVersion, upgradeOnly, applyMatch, plainFallback] {
             const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
             reply->deleteLater();
-            if (lyricsView_) lyricsView_->setBusy(false);
+            if (lyricsView_ && !upgradeOnly) lyricsView_->setBusy(false);
             const QVector<LrclibMatch> matches = parseLrclibMatches(data);
             if (matches.isEmpty()) {
-                if (!plainFallback.plainLyrics.isEmpty() || plainFallback.instrumental) {
+                if (!upgradeOnly && (!plainFallback.plainLyrics.isEmpty() || plainFallback.instrumental)) {
                     applyMatch(plainFallback);
                     return;
                 }
-                status_->setText(tr("No lyrics found online"));
-                if (playback_->hasTrack() && playback_->current().path == track.path) refreshLyrics();
+                if (!upgradeOnly) {
+                    status_->setText(tr("No lyrics found online"));
+                    if (playback_->hasTrack() && playback_->current().path == track.path) refreshLyrics();
+                }
                 return;
             }
             if (!pickVersion) {
@@ -282,6 +286,7 @@ void MainWindow::fetchLyricsForCurrent(bool pickVersion)
                     }
                 }
                 if (bestIdx >= 0) { applyMatch(matches[bestIdx]); return; }
+                if (upgradeOnly) return;
                 if (!plainFallback.plainLyrics.isEmpty() || plainFallback.instrumental) {
                     applyMatch(plainFallback);
                     return;

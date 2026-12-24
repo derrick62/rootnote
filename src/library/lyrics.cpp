@@ -151,13 +151,13 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
         return {};
     };
 
-    // 1. Sidecar .lrc / .txt
-    if (LyricsData d = loadFile(base + QStringLiteral(".lrc"), QStringLiteral("Plain (.lrc)")); !d.isEmpty()) return d;
-    if (LyricsData d = loadFile(base + QStringLiteral(".txt"), QStringLiteral("Plain (.txt)")); !d.isEmpty()) return d;
-
-    // 2. App-data cache (fallback when music folder is read-only)
+    // 1. Synced .lrc always takes priority (sidecar first, then app-data cache)
     const QString cacheBase = cachedLyricsBase(audioPath);
+    if (LyricsData d = loadFile(base + QStringLiteral(".lrc"), QStringLiteral("Plain (.lrc)")); !d.isEmpty()) return d;
     if (LyricsData d = loadFile(cacheBase + QStringLiteral(".lrc"), QStringLiteral("Cached")); !d.isEmpty()) return d;
+
+    // 2. Plain .txt (sidecar first, then app-data cache)
+    if (LyricsData d = loadFile(base + QStringLiteral(".txt"), QStringLiteral("Plain (.txt)")); !d.isEmpty()) return d;
     if (LyricsData d = loadFile(cacheBase + QStringLiteral(".txt"), QStringLiteral("Cached")); !d.isEmpty()) return d;
 
     // 3. Embedded lyrics via TagLib

@@ -97,7 +97,7 @@ private:
     void refreshLyrics();
     void updateLyricsPosition(qint64 positionMs);
     void setLyricsVisible(bool visible);
-    void fetchLyricsForCurrent(bool pickVersion = false);
+    void fetchLyricsForCurrent(bool pickVersion = false, bool upgradeOnly = false);
     void saveLyricsManual(const QString &content, bool synced);
     void nudgeLyricsOffset(int newOffsetMs);
     void showTrackBanner(bool forcePreview = false);
