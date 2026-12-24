@@ -192,6 +192,14 @@ QWidget *SettingsDialog::appearancePage()
     });
     form->addRow(tr("Preview style"), bannerStyle);
 
+    auto *bannerSize = new QComboBox(widget);
+    bannerSize->addItems({tr("Small"), tr("Medium"), tr("Large"), tr("Extra Large")});
+    bannerSize->setCurrentIndex(qBound(0, QSettings().value(QStringLiteral("ui/banner-size"), 1).toInt(), 3));
+    connect(bannerSize, &QComboBox::currentIndexChanged, this, [](int index) {
+        QSettings().setValue(QStringLiteral("ui/banner-size"), index);
+    });
+    form->addRow(tr("Preview size"), bannerSize);
+
     auto *bannerDur = new QComboBox(widget);
     const QList<QPair<int, QString>> durs = {
         {2000, tr("2 seconds")}, {3500, tr("3.5 seconds")}, {5000, tr("5 seconds")},

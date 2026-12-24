@@ -123,39 +123,65 @@ void TrackBanner::loadPreferences()
     const QSettings s;
     position_ = static_cast<Position>(qBound(0, s.value(QStringLiteral("ui/banner-position"), 0).toInt(), 4));
     style_ = static_cast<Style>(qBound(0, s.value(QStringLiteral("ui/banner-style"), 0).toInt(), 2));
+    size_ = static_cast<Size>(qBound(0, s.value(QStringLiteral("ui/banner-size"), int(Size::Medium)).toInt(), 3));
     holdMs_ = qBound(1500, s.value(QStringLiteral("ui/banner-duration"), 3500).toInt(), 15000);
     opacityPct_ = qBound(60, s.value(QStringLiteral("ui/banner-opacity"), 95).toInt(), 100);
     showBar_ = s.value(QStringLiteral("ui/banner-bar"), true).toBool();
     hoverControls_ = s.value(QStringLiteral("ui/banner-controls"), true).toBool();
 
+    int w = 430, h = 78, art = 54, btn = 28, ico = 13;
+    switch (size_) {
+    case Size::Small:
+        w = 340; h = 62; art = 40; titlePx_ = 12; subPx_ = 11; btn = 24; ico = 11;
+        break;
+    case Size::Medium:
+        w = 430; h = 78; art = 54; titlePx_ = 14; subPx_ = 12; btn = 28; ico = 13;
+        break;
+    case Size::Large:
+        w = 520; h = 94; art = 68; titlePx_ = 16; subPx_ = 13; btn = 32; ico = 15;
+        break;
+    case Size::ExtraLarge:
+        w = 620; h = 112; art = 84; titlePx_ = 18; subPx_ = 14; btn = 36; ico = 16;
+        break;
+    }
+
     if (style_ == Style::Compact) {
-        setFixedSize(308, 54);
-        artPx_ = 34;
-        art_->setFixedSize(34, 34);
-        art_->show();
+        w = int(w * 0.85);
+        h = int(h * 0.82);
+        art = int(art * 0.78);
+        titlePx_ = qMax(11, titlePx_ - 1);
     } else if (style_ == Style::Minimal) {
-        setFixedSize(300, 48);
-        artPx_ = 0;
-        art_->hide();
-    } else {
-        setFixedSize(368, 66);
-        artPx_ = 44;
-        art_->setFixedSize(44, 44);
+        w = int(w * 0.82);
+        h = int(h * 0.72);
+        art = 0;
+    }
+
+    setFixedSize(w, h);
+    artPx_ = art;
+    if (artPx_ > 0) {
+        art_->setFixedSize(artPx_, artPx_);
         art_->show();
+    } else {
+        art_->hide();
+    }
+    for (QToolButton *b : {prev_, play_, next_}) {
+        b->setFixedSize(btn, btn);
+        b->setIconSize({ico, ico});
     }
 }
 
 void TrackBanner::refreshTheme()
 {
-    const int titlePx = style_ == Style::Standard ? 13 : 12;
     setStyleSheet(QStringLiteral(
-                      "#bannerArt{background:%1;color:%2;border-radius:8px;font-size:18px}"
+                      "#bannerArt{background:%1;color:%2;border-radius:8px;font-size:%7px}"
                       "#bannerTitle{color:%3;font-size:%5px;font-weight:600;background:transparent}"
-                      "#bannerSub,#bannerDur{color:%4;font-size:11px;background:transparent}"
+                      "#bannerSub,#bannerDur{color:%4;font-size:%6px;background:transparent}"
                       "QToolButton{background:transparent;border:0;border-radius:6px}"
                       "QToolButton:hover{background:%1}")
                       .arg(Theme::Raised, Theme::Highlight, Theme::Text, Theme::Secondary)
-                      .arg(titlePx));
+                      .arg(titlePx_)
+                      .arg(subPx_)
+                      .arg(qMax(16, artPx_ / 2)));
     for (QToolButton *b : {prev_, next_})
         b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Text));
     play_->setIcon(Theme::icon(playing_ ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::Highlight));
@@ -213,11 +239,16 @@ void TrackBanner::positionOnScreen(QWidget *anchorWindow, int yOffset)
 void TrackBanner::present(const Track &track, const QImage &artwork, bool playing, bool reduceMotion, QWidget *anchorWindow)
 {
     loadPreferences();
+    if (QScreen *scr = anchorWindow && anchorWindow->screen() ? anchorWindow->screen() : QGuiApplication::primaryScreen()) {
+        const int maxW = qMax(260, scr->availableGeometry().width() - 32);
+        if (width() > maxW) setFixedWidth(maxW);
+    }
     refreshTheme();
     reduceMotion_ = reduceMotion;
     setPlaying(playing);
 
-    const int maxTextW = width() - (artPx_ > 0 ? artPx_ + 90 : 76);
+    const int ctrlReserve = hoverControls_ ? (prev_->width() * 3 + 20) : 56;
+    const int maxTextW = qMax(80, width() - (artPx_ > 0 ? artPx_ + ctrlReserve + 32 : ctrlReserve + 24));
     const QFontMetrics titleFm(title_->font());
     const QFontMetrics subFm(subtitle_->font());
     title_->setText(titleFm.elidedText(track.title, Qt::ElideRight, maxTextW));
