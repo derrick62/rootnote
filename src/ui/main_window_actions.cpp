@@ -1,6 +1,12 @@
 // What the person does: add, edit, import, export and remove.
 #include "ui/main_window_internal.h"
 
+#include <QClipboard>
+#include <QDialog>
+#include <QFormLayout>
+#include <QPushButton>
+#include <QSysInfo>
+
 namespace Rootnote {
 
 QVector<Track> MainWindow::selectedTracks() const
@@ -377,8 +383,110 @@ void MainWindow::showShortcuts()
 
 void MainWindow::showAbout()
 {
-    QMessageBox::about(this, tr("About Rootnote"),
-                       tr("Rootnote %1\nA local-first music player for Linux.").arg(QStringLiteral(ROOTNOTE_VERSION)));
+    QDialog dlg(this);
+    dlg.setWindowTitle(tr("About Rootnote"));
+    dlg.setFixedWidth(440);
+    dlg.setStyleSheet(Theme::styleSheet()
+                      + QStringLiteral(
+                            "#aboutCard{background:%1;border:1px solid %2;border-radius:10px}"
+                            "#aboutBadge{background:%3;color:%4;border-radius:6px;padding:2px 8px;font-size:11px;font-weight:600}"
+                            "#aboutName{font-size:20px;font-weight:700;color:%5}"
+                            "QPushButton{background:%6;color:%5;border:0;border-radius:6px;padding:6px 14px}"
+                            "QPushButton:hover{background:%3;color:%4}")
+                            .arg(Theme::Surface, Theme::Divider, Theme::PlayingRow, Theme::Highlight, Theme::Text, Theme::Raised));
+
+    auto *outer = new QVBoxLayout(&dlg);
+    outer->setContentsMargins(20, 18, 20, 16);
+    outer->setSpacing(14);
+
+    // Header: logo + name + version pill + tagline
+    auto *head = new QHBoxLayout;
+    head->setSpacing(14);
+    auto *logo = new QLabel(&dlg);
+    logo->setFixedSize(64, 64);
+    logo->setPixmap(Theme::appLogo(64, devicePixelRatioF()));
+    head->addWidget(logo, 0, Qt::AlignTop);
+
+    auto *titleCol = new QVBoxLayout;
+    titleCol->setSpacing(3);
+    auto *nameRow = new QHBoxLayout;
+    nameRow->setSpacing(8);
+    auto *name = new QLabel(QStringLiteral("Rootnote"), &dlg);
+    name->setObjectName(QStringLiteral("aboutName"));
+    auto *ver = new QLabel(QStringLiteral("v%1 Beta").arg(QStringLiteral(ROOTNOTE_VERSION)), &dlg);
+    ver->setObjectName(QStringLiteral("aboutBadge"));
+    nameRow->addWidget(name);
+    nameRow->addWidget(ver);
+    nameRow->addStretch();
+    auto *tagline = new QLabel(tr("Your library. Your sound."), &dlg);
+    tagline->setObjectName(QStringLiteral("subtitle"));
+    auto *desc = new QLabel(tr("A fast, local-first Linux music player."), &dlg);
+    desc->setObjectName(QStringLiteral("subtitle"));
+    titleCol->addLayout(nameRow);
+    titleCol->addWidget(tagline);
+    titleCol->addWidget(desc);
+    head->addLayout(titleCol, 1);
+    outer->addLayout(head);
+
+    // Developer, links & tech stack card
+    auto *card = new QWidget(&dlg);
+    card->setObjectName(QStringLiteral("aboutCard"));
+    card->setAttribute(Qt::WA_StyledBackground);
+    auto *form = new QFormLayout(card);
+    form->setContentsMargins(14, 12, 14, 12);
+    form->setVerticalSpacing(8);
+    form->setHorizontalSpacing(14);
+
+    auto makeLink = [&](const QString &href, const QString &text) {
+        auto *l = new QLabel(QStringLiteral("<a href='%1' style='color:%2;text-decoration:none'>%3</a>")
+                                 .arg(href, Theme::Highlight, text),
+                             card);
+        l->setOpenExternalLinks(true);
+        l->setTextInteractionFlags(Qt::TextBrowserInteraction);
+        return l;
+    };
+
+    form->addRow(tr("Developer"), new QLabel(QStringLiteral("Derrick Bwalya"), card));
+    form->addRow(tr("GitHub"), makeLink(QStringLiteral("https://github.com/derrick62/rootnote"),
+                                        QStringLiteral("github.com/derrick62/rootnote")));
+    form->addRow(tr("Issues"), makeLink(QStringLiteral("https://github.com/derrick62/rootnote/issues"),
+                                        tr("Report a bug or request a feature")));
+    form->addRow(tr("Email"), makeLink(QStringLiteral("mailto:derickbwalya50@gmail.com"),
+                                       QStringLiteral("derickbwalya50@gmail.com")));
+    auto *stack = new QLabel(QStringLiteral("Qt %1 · GStreamer 1.0 · TagLib · SQLite").arg(QString::fromLatin1(qVersion())), card);
+    stack->setObjectName(QStringLiteral("subtitle"));
+    stack->setWordWrap(true);
+    form->addRow(tr("Powered by"), stack);
+    outer->addWidget(card);
+
+    auto *privacy = new QLabel(tr("Local-first — no accounts, no tracking, no background telemetry."), &dlg);
+    privacy->setObjectName(QStringLiteral("status"));
+    privacy->setWordWrap(true);
+    outer->addWidget(privacy);
+
+    // Buttons
+    auto *buttons = new QHBoxLayout;
+    auto *copyBtn = new QPushButton(tr("Copy system info"), &dlg);
+    auto *closeBtn = new QPushButton(tr("Close"), &dlg);
+    closeBtn->setDefault(true);
+    connect(copyBtn, &QPushButton::clicked, &dlg, [copyBtn] {
+        const QString desktop = qEnvironmentVariable("XDG_CURRENT_DESKTOP", QStringLiteral("unknown"));
+        const QString info = QStringLiteral("Rootnote %1 | Qt %2 | %3 (%4) | Desktop: %5")
+                                 .arg(QStringLiteral(ROOTNOTE_VERSION),
+                                      QString::fromLatin1(qVersion()),
+                                      QSysInfo::prettyProductName(),
+                                      QSysInfo::currentCpuArchitecture(),
+                                      desktop);
+        QApplication::clipboard()->setText(info);
+        copyBtn->setText(QObject::tr("Copied!"));
+    });
+    connect(closeBtn, &QPushButton::clicked, &dlg, &QDialog::accept);
+    buttons->addWidget(copyBtn);
+    buttons->addStretch();
+    buttons->addWidget(closeBtn);
+    outer->addLayout(buttons);
+
+    dlg.exec();
 }
 
 } // namespace Rootnote
