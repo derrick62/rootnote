@@ -240,6 +240,13 @@ QWidget *SettingsDialog::appearancePage()
         if (hooks_.previewBanner) hooks_.previewBanner();
     });
     form->addRow(QString(), testBanner);
+
+    auto *autoLyrics = new QCheckBox(tr("Auto-fetch lyrics via LRCLIB when Lyrics panel is open"), widget);
+    autoLyrics->setChecked(QSettings().value(QStringLiteral("ui/lyrics-autofetch"), false).toBool());
+    connect(autoLyrics, &QCheckBox::toggled, this, [](bool on) {
+        QSettings().setValue(QStringLiteral("ui/lyrics-autofetch"), on);
+    });
+    form->addRow(tr("Lyrics"), autoLyrics);
     layout->addLayout(form);
     layout->addStretch();
     return widget;

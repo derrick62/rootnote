@@ -7,6 +7,7 @@
 #include "platform/scrobbler.h"
 #include "ui/convert_dialog.h"
 #include "ui/equalizer_dialog.h"
+#include "ui/lyrics_view.h"
 #include "ui/settings_dialog.h"
 #include "ui/smart_playlist_dialog.h"
 #include "ui/tag_editor_dialog.h"

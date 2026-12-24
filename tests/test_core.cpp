@@ -445,6 +445,22 @@ private slots:
         const LyricsData reloaded = loadLyricsForTrack(wav2);
         QVERIFY(reloaded.synced);
         QCOMPARE(reloaded.lines.size(), 2);
+
+        // LRC [offset:...] parsing, applyLrcOffset(), and activeLyricLine() with offset
+        const QString shifted = applyLrcOffset(parsed, 500);
+        const LyricsData shiftedData = parseLrc(shifted);
+        QCOMPARE(shiftedData.offsetMs, 500);
+        QCOMPARE(activeLyricLine(shiftedData, 600), 0); // 600 + 500 = 1100 >= 1000
+
+        // LRCLIB multi-match + instrumental parsing
+        const QByteArray multi = R"json([
+            {"trackName":"Track A","artistName":"Art","duration":180,"instrumental":true},
+            {"trackName":"Track A (Live)","artistName":"Art","duration":200,"syncedLyrics":"[00:02.00]Live"}
+        ])json";
+        const auto matches = parseLrclibMatches(multi);
+        QCOMPARE(matches.size(), 2);
+        QVERIFY(matches[0].instrumental);
+        QVERIFY(!matches[1].syncedLyrics.isEmpty());
     }
 
     void audioConversionWithFfmpeg()

@@ -96,6 +96,10 @@ void MainWindow::buildUi()
     collapse_ = button(Theme::Glyph::Collapse, tr("Hide playlist (Ctrl+P)"), header);
     mode_ = button(Theme::Glyph::Library, tr("Library mode (Ctrl+L)"), header);
     mode_->setCheckable(true);
+    lyricsBtn_ = button(Theme::Glyph::Lyrics, tr("Lyrics (Ctrl+Y)"), header);
+    lyricsBtn_->setCheckable(true);
+    connect(lyricsBtn_, &QToolButton::toggled, this, &MainWindow::setLyricsVisible);
+    windowRow->addWidget(lyricsBtn_);
     windowRow->addWidget(mode_);
     windowRow->addWidget(collapse_);
     heart_ = textButton(QStringLiteral("♡"), header);
@@ -304,46 +308,18 @@ void MainWindow::buildUi()
     queuePanel_->hide();
     middle->addWidget(queuePanel_);
 
-    lyricsPanel_ = new QWidget(root);
-    lyricsPanel_->setObjectName(QStringLiteral("lyricsPanel"));
-    lyricsPanel_->setAttribute(Qt::WA_StyledBackground);
-    lyricsPanel_->setFixedWidth(260);
-    auto *lyricsLayout = new QVBoxLayout(lyricsPanel_);
-    auto *lyricsHeader = new QHBoxLayout;
-    lyricsHeader->addWidget(new QLabel(tr("Lyrics"), lyricsPanel_));
-    lyricsHeader->addStretch();
-    fetchLyrics_ = textButton(tr("Fetch"), lyricsPanel_);
-    fetchLyrics_->setToolTip(tr("Fetch & save lyrics from LRCLIB"));
-    connect(fetchLyrics_, &QToolButton::clicked, this, &MainWindow::fetchLyricsForCurrent);
-    lyricsAutoScroll_ = textButton(tr("Auto"), lyricsPanel_);
-    lyricsAutoScroll_->setCheckable(true);
-    lyricsAutoScrollEnabled_ = QSettings().value(QStringLiteral("ui/lyrics-autoscroll"), true).toBool();
-    lyricsAutoScroll_->setChecked(lyricsAutoScrollEnabled_);
-    lyricsAutoScroll_->setToolTip(tr("Auto-scroll synced lyrics"));
-    connect(lyricsAutoScroll_, &QToolButton::toggled, this, [this](bool on) {
-        lyricsAutoScrollEnabled_ = on;
-        QSettings().setValue(QStringLiteral("ui/lyrics-autoscroll"), on);
-        if (on && activeLyricRow_ >= 0 && activeLyricRow_ < lyricsList_->count())
-            lyricsList_->scrollToItem(lyricsList_->item(activeLyricRow_), QAbstractItemView::PositionAtCenter);
-    });
-    auto *closeLyrics = textButton(QStringLiteral("×"), lyricsPanel_);
-    connect(closeLyrics, &QToolButton::clicked, this, [this] { setLyricsVisible(false); });
-    lyricsHeader->addWidget(fetchLyrics_);
-    lyricsHeader->addWidget(lyricsAutoScroll_);
-    lyricsHeader->addWidget(closeLyrics);
-    lyricsLayout->addLayout(lyricsHeader);
-    lyricsList_ = new QListWidget(lyricsPanel_);
-    lyricsList_->setObjectName(QStringLiteral("lyricsList"));
-    lyricsList_->setWordWrap(true);
-    lyricsList_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    connect(lyricsList_, &QListWidget::itemClicked, this, [this](QListWidgetItem *item) {
-        if (!item || !currentLyrics_.synced) return;
-        const qint64 ms = item->data(Qt::UserRole).toLongLong();
-        if (ms >= 0) playback_->seek(ms);
-    });
-    lyricsLayout->addWidget(lyricsList_, 1);
-    lyricsPanel_->hide();
-    middle->addWidget(lyricsPanel_);
+    lyricsView_ = new LyricsView(root);
+    lyricsPanel_ = lyricsView_;
+    lyricsView_->setFixedWidth(300);
+    lyricsView_->hide();
+    connect(lyricsView_, &LyricsView::seekRequested, playback_, &PlaybackController::seek);
+    connect(lyricsView_, &LyricsView::fetchRequested, this, [this] { fetchLyricsForCurrent(false); });
+    connect(lyricsView_, &LyricsView::searchMatchesRequested, this, [this] { fetchLyricsForCurrent(true); });
+    connect(lyricsView_, &LyricsView::saveManualRequested, this, &MainWindow::saveLyricsManual);
+    connect(lyricsView_, &LyricsView::offsetChanged, this, &MainWindow::nudgeLyricsOffset);
+    connect(lyricsView_, &LyricsView::stageToggled, this, &MainWindow::setLyricsStage);
+    connect(lyricsView_, &LyricsView::closeRequested, this, [this] { setLyricsVisible(false); });
+    middle->addWidget(lyricsView_);
 
     bodyLayout->addLayout(middle, 1);
 
@@ -423,6 +399,7 @@ void MainWindow::buildUi()
         const bool isSmart = item->data(Qt::UserRole).toInt() == 1;
         const int target = item->data(Qt::UserRole + 1).toInt();
         QTimer::singleShot(0, this, [this, isSmart, target] {
+            if (lyricsView_ && lyricsView_->isStageMode()) setLyricsStage(false);
             if (isSmart) {
                 activeSmartId_ = target;
                 source_ = Source::SmartPlaylist;
@@ -584,6 +561,7 @@ void MainWindow::buildUi()
     });
     connect(addTab_, &QToolButton::clicked, this, &MainWindow::newPlaylist);
     connect(sidebar_, &QListWidget::currentRowChanged, this, [this](int row) {
+        if (lyricsView_ && lyricsView_->isStageMode()) setLyricsStage(false);
         source_ = static_cast<Source>(row);
         openAlbum_.clear();
         reloadGroups();

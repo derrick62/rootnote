@@ -165,8 +165,9 @@ void MainWindow::applyTheme()
     for (QToolButton *b : findChildren<QToolButton *>())
         if (b->property("glyph").isValid())
             b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Text));
-    for (QToolButton *b : {mode_, collapse_, minimize_, maximize_, closeBtn_})
-        if (b) b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()), Theme::Muted));
+    for (QToolButton *b : {mode_, collapse_, lyricsBtn_, minimize_, maximize_, closeBtn_})
+        if (b) b->setIcon(Theme::icon(static_cast<Theme::Glyph>(b->property("glyph").toInt()),
+                                      b == lyricsBtn_ && b->isChecked() ? Theme::Highlight : Theme::Muted));
     for (QToolButton *b : findChildren<QToolButton *>())
         if (b->property("glyph").isValid() && b->property("glyph").toInt() == int(Theme::Glyph::Menu))
             b->setIcon(Theme::icon(Theme::Glyph::Menu, Theme::Muted));
@@ -176,6 +177,7 @@ void MainWindow::applyTheme()
     if (eqDialog_) eqDialog_->refreshTheme();
     if (settings_) settings_->refreshTheme();
     if (banner_) banner_->refreshTheme();
+    if (lyricsView_) lyricsView_->refreshTheme();
     view_->viewport()->update();
     if (albums_->isVisible()) reloadAlbums(); // placeholders use theme colours
 }
@@ -261,11 +263,43 @@ void MainWindow::setLyricsVisible(bool visible)
 {
     if (visible) setCollapsed(false);
     if (visible && expanded_ && width() < sidePanelsNeed && queueButton_->isChecked()) queueButton_->setChecked(false);
+    if (!visible && lyricsView_ && lyricsView_->isStageMode()) setLyricsStage(false);
     lyricsPanel_->setVisible(visible);
+    if (lyricsBtn_) {
+        const QSignalBlocker b(lyricsBtn_);
+        lyricsBtn_->setChecked(visible);
+        lyricsBtn_->setIcon(Theme::icon(Theme::Glyph::Lyrics, visible ? Theme::Highlight : Theme::Muted));
+    }
+    if (lyricsView_) lyricsView_->setStageAvailable(expanded_);
     applyWindowBounds();
     if (!expanded_ && visible) resize(qMin(width() + lyricsPanel_->width(), maximumWidth()), height());
     else if (!expanded_ && !visible) resize(compactSize_.boundedTo(QSize(760, 680)).expandedTo(QSize(480, 340)));
     if (visible) refreshLyrics();
+}
+
+void MainWindow::setLyricsStage(bool stage)
+{
+    const bool active = stage && expanded_ && lyricsPanel_->isVisible();
+    if (lyricsView_) {
+        lyricsView_->setStageMode(active);
+        if (active) {
+            lyricsView_->setMinimumWidth(0);
+            lyricsView_->setMaximumWidth(QWIDGETSIZE_MAX);
+        } else {
+            lyricsView_->setFixedWidth(300);
+        }
+    }
+    if (active) {
+        view_->hide();
+        albums_->hide();
+        viewBar_->hide();
+        search_->hide();
+        groups_->hide();
+        backCard_->hide();
+        queuePanel_->hide();
+    } else {
+        refreshTracks();
+    }
 }
 
 // Only presentation changes here, so playback carries on untouched.
@@ -273,6 +307,7 @@ void MainWindow::setExpanded(bool expanded)
 {
     if (expanded == expanded_) return;
     setCollapsed(false);
+    if (!expanded && lyricsView_ && lyricsView_->isStageMode()) setLyricsStage(false);
     if (expanded) {
         const int extraW = (lyricsPanel_ && lyricsPanel_->isVisible()) ? lyricsPanel_->width() : 0;
         compactSize_ = QSize(qBound(480, width() - extraW, 760), qBound(340, height(), 680));
@@ -282,6 +317,7 @@ void MainWindow::setExpanded(bool expanded)
     expanded_ = expanded;
     sidebar_->setVisible(expanded);
     mode_->setChecked(expanded);
+    if (lyricsView_) lyricsView_->setStageAvailable(expanded);
     applyWindowBounds();
     if (expanded) {
         resize(librarySize_.expandedTo(QSize(880, 560)));

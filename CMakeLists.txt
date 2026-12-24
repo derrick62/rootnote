@@ -19,6 +19,7 @@ add_library(rootnote_core STATIC
     src/platform/scrobbler.cpp
     src/ui/convert_dialog.cpp
     src/ui/equalizer_dialog.cpp
+    src/ui/lyrics_view.cpp
     src/ui/scrobble_dialog.cpp
     src/ui/settings_dialog.cpp
     src/ui/smart_playlist_dialog.cpp

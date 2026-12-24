@@ -46,12 +46,25 @@ QString cachedLyricsBase(const QString &audioPath)
 LyricsData parseLrc(const QString &content)
 {
     LyricsData out;
+    out.rawText = content;
+    if (content.trimmed().compare(QStringLiteral("[Instrumental]"), Qt::CaseInsensitive) == 0) {
+        out.instrumental = true;
+        out.sourceLabel = QStringLiteral("Instrumental");
+        return out;
+    }
+
     static const QRegularExpression tsRe(QStringLiteral("\\[(\\d{1,3}):(\\d{2})(?:[.:](\\d{1,3}))?\\]"));
+    static const QRegularExpression offsetRe(QStringLiteral("^\\s*\\[offset:([+-]?\\d+)\\]\\s*$"), QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression metaRe(QStringLiteral("^\\s*\\[[a-zA-Z]+:.*\\]\\s*$"));
 
     const QStringList rawLines = content.split(QRegularExpression(QStringLiteral("\\r?\\n")));
     QStringList plainFallback;
     for (const QString &raw : rawLines) {
+        const QRegularExpressionMatch om = offsetRe.match(raw);
+        if (om.hasMatch()) {
+            out.offsetMs = om.captured(1).toInt();
+            continue;
+        }
         if (metaRe.match(raw).hasMatch()) continue;
         QVector<qint64> stamps;
         auto it = tsRe.globalMatch(raw);
@@ -59,7 +72,7 @@ LyricsData parseLrc(const QString &content)
             const QRegularExpressionMatch m = it.next();
             const qint64 min = m.captured(1).toLongLong();
             const qint64 sec = m.captured(2).toLongLong();
-            QString frac = m.captured(3);
+            const QString frac = m.captured(3);
             qint64 ms = 0;
             if (frac.size() == 1) ms = frac.toLongLong() * 100;
             else if (frac.size() == 2) ms = frac.toLongLong() * 10;
@@ -87,12 +100,34 @@ LyricsData parseLrc(const QString &content)
     return out;
 }
 
+QString applyLrcOffset(const QString &lrcContent, int offsetMs)
+{
+    static const QRegularExpression offsetRe(QStringLiteral("^\\s*\\[offset:[+-]?\\d+\\]\\s*$"), QRegularExpression::CaseInsensitiveOption);
+    QStringList lines = lrcContent.split(QRegularExpression(QStringLiteral("\\r?\\n")));
+    bool replaced = false;
+    for (int i = 0; i < lines.size(); ++i) {
+        if (offsetRe.match(lines.at(i)).hasMatch()) {
+            if (offsetMs == 0) {
+                lines.removeAt(i);
+                --i;
+            } else {
+                lines[i] = QStringLiteral("[offset:%1]").arg(offsetMs);
+            }
+            replaced = true;
+        }
+    }
+    if (!replaced && offsetMs != 0)
+        lines.prepend(QStringLiteral("[offset:%1]").arg(offsetMs));
+    return lines.join(QLatin1Char('\n')).trimmed();
+}
+
 int activeLyricLine(const LyricsData &data, qint64 positionMs)
 {
     if (!data.synced || data.lines.isEmpty()) return -1;
+    const qint64 effectiveMs = positionMs + data.offsetMs;
     int active = -1;
     for (int i = 0; i < data.lines.size(); ++i) {
-        if (data.lines.at(i).timeMs <= positionMs) active = i;
+        if (data.lines.at(i).timeMs <= effectiveMs) active = i;
         else break;
     }
     return active;
@@ -104,37 +139,36 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
     const QFileInfo fi(audioPath);
     const QString base = fi.absoluteDir().filePath(fi.completeBaseName());
 
-    // 1. Sidecar .lrc
-    if (QFileInfo::exists(base + QStringLiteral(".lrc"))) {
-        const LyricsData d = parseLrc(readUtf8File(base + QStringLiteral(".lrc")));
-        if (!d.isEmpty()) return d;
-    }
-    // 2. Sidecar .txt
-    if (QFileInfo::exists(base + QStringLiteral(".txt"))) {
-        const QString txt = readUtf8File(base + QStringLiteral(".txt")).trimmed();
-        if (!txt.isEmpty()) {
-            LyricsData d;
-            d.plainText = txt;
+    auto loadFile = [](const QString &path, const QString &label) -> LyricsData {
+        if (!QFileInfo::exists(path)) return {};
+        const QString content = readUtf8File(path);
+        LyricsData d = parseLrc(content);
+        if (!d.isEmpty()) {
+            d.filePath = path;
+            if (!d.instrumental) d.sourceLabel = d.synced ? QStringLiteral("Synced (.lrc)") : label;
             return d;
         }
-    }
-    // 2b. Cached lyrics in app-data (used when music folder is read-only)
+        return {};
+    };
+
+    // 1. Sidecar .lrc / .txt
+    if (LyricsData d = loadFile(base + QStringLiteral(".lrc"), QStringLiteral("Plain (.lrc)")); !d.isEmpty()) return d;
+    if (LyricsData d = loadFile(base + QStringLiteral(".txt"), QStringLiteral("Plain (.txt)")); !d.isEmpty()) return d;
+
+    // 2. App-data cache (fallback when music folder is read-only)
     const QString cacheBase = cachedLyricsBase(audioPath);
-    if (QFileInfo::exists(cacheBase + QStringLiteral(".lrc"))) {
-        const LyricsData d = parseLrc(readUtf8File(cacheBase + QStringLiteral(".lrc")));
-        if (!d.isEmpty()) return d;
-    }
-    if (QFileInfo::exists(cacheBase + QStringLiteral(".txt"))) {
-        const QString txt = readUtf8File(cacheBase + QStringLiteral(".txt")).trimmed();
-        if (!txt.isEmpty()) {
-            LyricsData d;
-            d.plainText = txt;
-            return d;
-        }
-    }
+    if (LyricsData d = loadFile(cacheBase + QStringLiteral(".lrc"), QStringLiteral("Cached")); !d.isEmpty()) return d;
+    if (LyricsData d = loadFile(cacheBase + QStringLiteral(".txt"), QStringLiteral("Cached")); !d.isEmpty()) return d;
+
     // 3. Embedded lyrics via TagLib
     const QByteArray encoded = QFile::encodeName(audioPath);
     const QString suffix = fi.suffix().toLower();
+    auto fromEmbedded = [](const QString &text) -> LyricsData {
+        LyricsData d = parseLrc(text);
+        if (!d.isEmpty() && !d.instrumental)
+            d.sourceLabel = d.synced ? QStringLiteral("Synced (embedded)") : QStringLiteral("Embedded");
+        return d;
+    };
     if (suffix == QLatin1String("mp3")) {
         TagLib::MPEG::File mp3(encoded.constData());
         if (mp3.hasID3v2Tag()) {
@@ -142,7 +176,7 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
             if (!frames.isEmpty()) {
                 if (auto *uslt = dynamic_cast<TagLib::ID3v2::UnsynchronizedLyricsFrame *>(frames.front())) {
                     const QString text = QString::fromStdString(uslt->text().to8Bit(true)).trimmed();
-                    if (!text.isEmpty()) return parseLrc(text);
+                    if (!text.isEmpty()) return fromEmbedded(text);
                 }
             }
         }
@@ -152,7 +186,7 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
             const auto list = mp4.tag()->item("\251lyr").toStringList();
             if (!list.isEmpty()) {
                 const QString text = QString::fromStdString(list.front().to8Bit(true)).trimmed();
-                if (!text.isEmpty()) return parseLrc(text);
+                if (!text.isEmpty()) return fromEmbedded(text);
             }
         }
     }
@@ -163,7 +197,7 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
         for (const char *key : {"LYRICS", "UNSYNCEDLYRICS"}) {
             if (props.contains(key)) {
                 const QString text = QString::fromStdString(props[key].toString().to8Bit(true)).trimmed();
-                if (!text.isEmpty()) return parseLrc(text);
+                if (!text.isEmpty()) return fromEmbedded(text);
             }
         }
     }
@@ -197,40 +231,50 @@ QString saveLyricsForTrack(const QString &audioPath, const QString &content, boo
     return {};
 }
 
+QVector<LrclibMatch> parseLrclibMatches(const QByteArray &json)
+{
+    QVector<LrclibMatch> out;
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    auto pushObj = [&](const QJsonObject &o) {
+        LrclibMatch m;
+        m.trackName = o.value(QStringLiteral("trackName")).toString().trimmed();
+        m.artistName = o.value(QStringLiteral("artistName")).toString().trimmed();
+        m.albumName = o.value(QStringLiteral("albumName")).toString().trimmed();
+        m.syncedLyrics = o.value(QStringLiteral("syncedLyrics")).toString().trimmed();
+        m.plainLyrics = o.value(QStringLiteral("plainLyrics")).toString().trimmed();
+        m.duration = int(o.value(QStringLiteral("duration")).toDouble(0.0));
+        m.instrumental = o.value(QStringLiteral("instrumental")).toBool(false);
+        if (m.instrumental || !m.syncedLyrics.isEmpty() || !m.plainLyrics.isEmpty())
+            out << m;
+    };
+    if (doc.isObject()) pushObj(doc.object());
+    else if (doc.isArray()) {
+        for (const QJsonValue &v : doc.array())
+            if (v.isObject()) pushObj(v.toObject());
+    }
+    return out;
+}
+
 QString parseLrclibResponse(const QByteArray &json, bool &isSynced)
 {
     isSynced = false;
-    const QJsonDocument doc = QJsonDocument::fromJson(json);
-    auto extractFromObj = [&](const QJsonObject &obj) -> QString {
-        const QString synced = obj.value(QStringLiteral("syncedLyrics")).toString().trimmed();
-        if (!synced.isEmpty()) {
+    const QVector<LrclibMatch> matches = parseLrclibMatches(json);
+    for (const LrclibMatch &m : matches) {
+        if (!m.syncedLyrics.isEmpty()) {
             isSynced = true;
-            return synced;
+            return m.syncedLyrics;
         }
-        const QString plain = obj.value(QStringLiteral("plainLyrics")).toString().trimmed();
-        if (!plain.isEmpty()) {
+    }
+    for (const LrclibMatch &m : matches) {
+        if (!m.plainLyrics.isEmpty()) {
             isSynced = false;
-            return plain;
+            return m.plainLyrics;
         }
-        return {};
-    };
-    if (doc.isObject()) return extractFromObj(doc.object());
-    if (doc.isArray()) {
-        // Prefer the first entry with synced lyrics, otherwise first with plain lyrics.
-        QString plainFallback;
-        for (const QJsonValue &v : doc.array()) {
-            const QJsonObject o = v.toObject();
-            const QString synced = o.value(QStringLiteral("syncedLyrics")).toString().trimmed();
-            if (!synced.isEmpty()) {
-                isSynced = true;
-                return synced;
-            }
-            if (plainFallback.isEmpty())
-                plainFallback = o.value(QStringLiteral("plainLyrics")).toString().trimmed();
-        }
-        if (!plainFallback.isEmpty()) {
+    }
+    for (const LrclibMatch &m : matches) {
+        if (m.instrumental) {
             isSynced = false;
-            return plainFallback;
+            return QStringLiteral("[Instrumental]");
         }
     }
     return {};

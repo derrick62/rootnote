@@ -140,8 +140,12 @@ void MainWindow::saveSession()
     s.setValue(QStringLiteral("window/geometry"), saveGeometry());
     s.setValue(QStringLiteral("window/expanded"), expanded_);
     if (!collapsed_ && !isMaximized() && !isFullScreen()) {
-        if (expanded_) librarySize_ = size().expandedTo(QSize(880, 560));
-        else compactSize_ = size().boundedTo(QSize(760, 680)).expandedTo(QSize(480, 340));
+        if (expanded_) {
+            librarySize_ = size().expandedTo(QSize(880, 560));
+        } else {
+            const int extraW = (lyricsPanel_ && lyricsPanel_->isVisible()) ? lyricsPanel_->width() : 0;
+            compactSize_ = QSize(qBound(480, width() - extraW, 760), qBound(340, height(), 680));
+        }
     }
     s.setValue(QStringLiteral("window/compact-size"), compactSize_);
     s.setValue(QStringLiteral("window/library-size"), librarySize_);

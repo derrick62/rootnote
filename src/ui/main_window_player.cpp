@@ -159,56 +159,58 @@ void MainWindow::toggleFavorite()
 
 void MainWindow::refreshLyrics()
 {
-    if (!lyricsList_) return;
-    lyricsList_->clear();
-    activeLyricRow_ = -1;
-    currentLyrics_ = playback_->hasTrack() ? loadLyricsForTrack(playback_->current().path) : LyricsData{};
-    if (currentLyrics_.isEmpty()) {
-        auto *empty = new QListWidgetItem(tr("No lyrics found for this track"), lyricsList_);
-        empty->setForeground(QColor(Theme::Muted));
-        empty->setData(Qt::UserRole, -1);
-        return;
-    }
-    if (currentLyrics_.synced) {
-        for (const LyricLine &line : currentLyrics_.lines) {
-            auto *item = new QListWidgetItem(line.text.isEmpty() ? QStringLiteral("♪") : line.text, lyricsList_);
-            item->setData(Qt::UserRole, line.timeMs);
-            item->setForeground(QColor(Theme::Secondary));
-        }
-        updateLyricsPosition(playback_->position());
-    } else {
-        for (const QString &line : currentLyrics_.plainText.split(QLatin1Char('\n'))) {
-            auto *item = new QListWidgetItem(line, lyricsList_);
-            item->setData(Qt::UserRole, -1);
-        }
+    if (!lyricsView_) return;
+    const Track t = playback_->hasTrack() ? playback_->current() : Track{};
+    const LyricsData data = t.id >= 0 ? loadLyricsForTrack(t.path) : LyricsData{};
+    lyricsView_->setTrack(t, t.id >= 0 ? coverFor(t.path) : QImage(), data, playback_->position());
+
+    // Opt-in auto-fetch when the Lyrics panel is open and no local lyrics exist yet.
+    if (lyricsPanel_ && lyricsPanel_->isVisible() && t.id >= 0 && data.isEmpty()
+        && QSettings().value(QStringLiteral("ui/lyrics-autofetch"), false).toBool()
+        && !lyricsAutoFetched_.contains(t.path)) {
+        lyricsAutoFetched_.insert(t.path);
+        fetchLyricsForCurrent(false);
     }
 }
 
 void MainWindow::updateLyricsPosition(qint64 positionMs)
 {
-    if (!lyricsPanel_ || !lyricsPanel_->isVisible() || !currentLyrics_.synced) return;
-    const int row = activeLyricLine(currentLyrics_, positionMs);
-    if (row == activeLyricRow_) return;
-    if (activeLyricRow_ >= 0 && activeLyricRow_ < lyricsList_->count()) {
-        auto *prev = lyricsList_->item(activeLyricRow_);
-        QFont f = prev->font();
-        f.setBold(false);
-        prev->setFont(f);
-        prev->setForeground(QColor(Theme::Secondary));
-    }
-    activeLyricRow_ = row;
-    if (row >= 0 && row < lyricsList_->count()) {
-        auto *cur = lyricsList_->item(row);
-        QFont f = cur->font();
-        f.setBold(true);
-        cur->setFont(f);
-        cur->setForeground(QColor(Theme::Highlight));
-        if (lyricsAutoScrollEnabled_)
-            lyricsList_->scrollToItem(cur, QAbstractItemView::PositionAtCenter);
-    }
+    if (!lyricsPanel_ || !lyricsPanel_->isVisible() || !lyricsView_) return;
+    lyricsView_->setPosition(positionMs);
 }
 
-void MainWindow::fetchLyricsForCurrent()
+void MainWindow::saveLyricsManual(const QString &content, bool synced)
+{
+    if (!playback_->hasTrack()) return;
+    QString err;
+    const QString saved = saveLyricsForTrack(playback_->current().path, content, synced, &err);
+    if (saved.isEmpty()) {
+        status_->setText(err.isEmpty() ? tr("Could not save lyrics") : err);
+        return;
+    }
+    refreshLyrics();
+    status_->setText(synced ? tr("Saved synced lyrics") : tr("Saved lyrics"));
+}
+
+void MainWindow::nudgeLyricsOffset(int newOffsetMs)
+{
+    if (!playback_->hasTrack() || !lyricsView_) return;
+    const LyricsData &cur = lyricsView_->lyrics();
+    if (!cur.synced || cur.rawText.isEmpty()) return;
+    const QString updated = applyLrcOffset(cur.rawText, newOffsetMs);
+    QString err;
+    if (saveLyricsForTrack(playback_->current().path, updated, true, &err).isEmpty()) {
+        status_->setText(err.isEmpty() ? tr("Could not save timing offset") : err);
+        return;
+    }
+    refreshLyrics();
+    const double secs = newOffsetMs / 1000.0;
+    status_->setText(tr("Lyrics offset: %1%2 s")
+                         .arg(secs > 0 ? QStringLiteral("+") : QString())
+                         .arg(secs, 0, 'f', 1));
+}
+
+void MainWindow::fetchLyricsForCurrent(bool pickVersion)
 {
     if (!playback_->hasTrack()) {
         status_->setText(tr("Play a track to fetch lyrics"));
@@ -216,58 +218,76 @@ void MainWindow::fetchLyricsForCurrent()
     }
     const Track track = playback_->current();
     if (!lyricsNet_) lyricsNet_ = new QNetworkAccessManager(this);
-    if (fetchLyrics_) fetchLyrics_->setEnabled(false);
+    if (lyricsView_) lyricsView_->setBusy(true, tr("Searching LRCLIB…"));
     status_->setText(tr("Fetching lyrics for %1…").arg(track.title));
 
-    auto handleReply = [this, track](const QByteArray &body, bool allowSearchFallback) {
-        bool synced = false;
-        const QString text = parseLrclibResponse(body, synced);
-        if (!text.isEmpty()) {
-            QString err;
-            const QString saved = saveLyricsForTrack(track.path, text, synced, &err);
-            if (fetchLyrics_) fetchLyrics_->setEnabled(true);
-            if (saved.isEmpty()) {
-                status_->setText(err.isEmpty() ? tr("Could not save lyrics") : err);
+    auto applyMatch = [this, track](const LrclibMatch &m) {
+        const bool synced = !m.syncedLyrics.isEmpty();
+        const QString text = synced ? m.syncedLyrics
+                           : !m.plainLyrics.isEmpty() ? m.plainLyrics
+                           : m.instrumental ? QStringLiteral("[Instrumental]") : QString();
+        if (text.isEmpty()) {
+            status_->setText(tr("No lyrics found online"));
+            return;
+        }
+        QString err;
+        const QString saved = saveLyricsForTrack(track.path, text, synced, &err);
+        if (saved.isEmpty()) {
+            status_->setText(err.isEmpty() ? tr("Could not save lyrics") : err);
+            return;
+        }
+        if (playback_->hasTrack() && playback_->current().path == track.path) refreshLyrics();
+        status_->setText(m.instrumental ? tr("Marked as instrumental")
+                         : synced ? tr("Saved synced lyrics") : tr("Saved lyrics"));
+    };
+
+    auto runSearch = [this, track, pickVersion, applyMatch]() {
+        QUrl url(QStringLiteral("https://lrclib.net/api/search"));
+        QUrlQuery q;
+        q.addQueryItem(QStringLiteral("track_name"), track.title);
+        if (!track.artist.isEmpty() && track.artist != QLatin1String("Unknown artist"))
+            q.addQueryItem(QStringLiteral("artist_name"), track.artist);
+        url.setQuery(q);
+        QNetworkRequest req(url);
+        req.setRawHeader("User-Agent", "Rootnote/0.2.0 (https://github.com/derick/rootnote)");
+        QNetworkReply *reply = lyricsNet_->get(req);
+        connect(reply, &QNetworkReply::finished, this, [this, reply, track, pickVersion, applyMatch] {
+            const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
+            reply->deleteLater();
+            if (lyricsView_) lyricsView_->setBusy(false);
+            const QVector<LrclibMatch> matches = parseLrclibMatches(data);
+            if (matches.isEmpty()) {
+                status_->setText(tr("No lyrics found online"));
+                if (playback_->hasTrack() && playback_->current().path == track.path) refreshLyrics();
                 return;
             }
-            if (playback_->hasTrack() && playback_->current().path == track.path) refreshLyrics();
-            status_->setText(synced ? tr("Saved synced lyrics") : tr("Saved lyrics"));
-            return;
-        }
-        if (allowSearchFallback) {
-            QUrl url(QStringLiteral("https://lrclib.net/api/search"));
-            QUrlQuery q;
-            q.addQueryItem(QStringLiteral("track_name"), track.title);
-            if (!track.artist.isEmpty() && track.artist != QLatin1String("Unknown artist"))
-                q.addQueryItem(QStringLiteral("artist_name"), track.artist);
-            url.setQuery(q);
-            QNetworkRequest req(url);
-            req.setRawHeader("User-Agent", "Rootnote/0.2.0 (https://github.com/derick/rootnote)");
-            QNetworkReply *reply = lyricsNet_->get(req);
-            connect(reply, &QNetworkReply::finished, this, [this, reply, track] {
-                const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
-                reply->deleteLater();
-                if (fetchLyrics_) fetchLyrics_->setEnabled(true);
-                bool synced2 = false;
-                const QString found = parseLrclibResponse(data, synced2);
-                if (found.isEmpty()) {
-                    status_->setText(tr("No lyrics found online"));
-                    return;
-                }
-                QString err;
-                const QString saved = saveLyricsForTrack(track.path, found, synced2, &err);
-                if (saved.isEmpty()) {
-                    status_->setText(err.isEmpty() ? tr("Could not save lyrics") : err);
-                    return;
-                }
-                if (playback_->hasTrack() && playback_->current().path == track.path) refreshLyrics();
-                status_->setText(synced2 ? tr("Saved synced lyrics") : tr("Saved lyrics"));
-            });
-            return;
-        }
-        if (fetchLyrics_) fetchLyrics_->setEnabled(true);
-        status_->setText(tr("No lyrics found online"));
+            if (!pickVersion) {
+                for (const LrclibMatch &m : matches)
+                    if (!m.syncedLyrics.isEmpty()) { applyMatch(m); return; }
+                applyMatch(matches.first());
+                return;
+            }
+            QStringList labels;
+            for (const LrclibMatch &m : matches) {
+                const QString kind = !m.syncedLyrics.isEmpty() ? tr("Synced")
+                                   : m.instrumental ? tr("Instrumental") : tr("Plain");
+                const QString dur = m.duration > 0
+                                        ? QStringLiteral("%1:%2").arg(m.duration / 60).arg(m.duration % 60, 2, 10, QLatin1Char('0'))
+                                        : QStringLiteral("--:--");
+                labels << QStringLiteral("%1 — %2 (%3 · %4)").arg(m.trackName, m.artistName, dur, kind);
+            }
+            bool ok = false;
+            const QString chosen = QInputDialog::getItem(this, tr("Choose lyrics version"),
+                                                         tr("Matches from LRCLIB:"), labels, 0, false, &ok);
+            const int idx = labels.indexOf(chosen);
+            if (ok && idx >= 0 && idx < matches.size()) applyMatch(matches.at(idx));
+        });
     };
+
+    if (pickVersion) {
+        runSearch();
+        return;
+    }
 
     QUrl url(QStringLiteral("https://lrclib.net/api/get"));
     QUrlQuery q;
@@ -283,11 +303,17 @@ void MainWindow::fetchLyricsForCurrent()
     QNetworkRequest req(url);
     req.setRawHeader("User-Agent", "Rootnote/0.2.0 (https://github.com/derick/rootnote)");
     QNetworkReply *reply = lyricsNet_->get(req);
-    connect(reply, &QNetworkReply::finished, this, [this, reply, handleReply] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, applyMatch, runSearch] {
         const bool ok = reply->error() == QNetworkReply::NoError;
         const QByteArray data = ok ? reply->readAll() : QByteArray();
         reply->deleteLater();
-        handleReply(data, true);
+        const QVector<LrclibMatch> matches = parseLrclibMatches(data);
+        if (!matches.isEmpty()) {
+            if (lyricsView_) lyricsView_->setBusy(false);
+            applyMatch(matches.first());
+            return;
+        }
+        runSearch();
     });
 }
 

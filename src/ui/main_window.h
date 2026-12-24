@@ -27,6 +27,7 @@ class QVBoxLayout;
 namespace Rootnote {
 
 class EqualizerDialog;
+class LyricsView;
 class SettingsDialog;
 class PlaylistTabs;
 class Scrobbler;
@@ -94,7 +95,10 @@ private:
     void refreshLyrics();
     void updateLyricsPosition(qint64 positionMs);
     void setLyricsVisible(bool visible);
-    void fetchLyricsForCurrent();
+    void setLyricsStage(bool stage);
+    void fetchLyricsForCurrent(bool pickVersion = false);
+    void saveLyricsManual(const QString &content, bool synced);
+    void nudgeLyricsOffset(int newOffsetMs);
     void showTrackBanner(bool forcePreview = false);
     void convertSelectedTracks();
     void buildThemeMenu(QMenu *menu);
@@ -179,12 +183,10 @@ private:
     LayoutPreset layoutPreset_ = LayoutPreset::Classic;
 
     QWidget *lyricsPanel_ = nullptr;
-    QListWidget *lyricsList_ = nullptr;
-    QToolButton *fetchLyrics_ = nullptr, *lyricsAutoScroll_ = nullptr;
+    LyricsView *lyricsView_ = nullptr;
+    QToolButton *lyricsBtn_ = nullptr;
     QNetworkAccessManager *lyricsNet_ = nullptr;
-    LyricsData currentLyrics_;
-    int activeLyricRow_ = -1;
-    bool lyricsAutoScrollEnabled_ = true;
+    QSet<QString> lyricsAutoFetched_;
     TrackBanner *banner_ = nullptr;
     Scrobbler *scrobbler_ = nullptr;
 
