@@ -85,9 +85,8 @@ void MainWindow::applyWindowBounds()
         setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
     } else {
         if (isMaximized() || isFullScreen()) showNormal();
-        const int extraW = (lyricsPanel_ && lyricsPanel_->isVisible()) ? lyricsPanel_->width() : 0;
         setMinimumSize(kCompactMin);
-        setMaximumSize(kCompactMax.width() + extraW, kCompactMax.height());
+        setMaximumSize(kCompactMax);
     }
 }
 
@@ -261,44 +260,12 @@ void MainWindow::showSearch(bool visible)
 
 void MainWindow::setLyricsVisible(bool visible)
 {
-    if (visible) setCollapsed(false);
-    if (visible && expanded_ && width() < sidePanelsNeed && queueButton_->isChecked()) queueButton_->setChecked(false);
-    if (!visible && lyricsView_ && lyricsView_->isStageMode()) setLyricsStage(false);
-    lyricsPanel_->setVisible(visible);
-    if (lyricsBtn_) {
-        const QSignalBlocker b(lyricsBtn_);
-        lyricsBtn_->setChecked(visible);
-        lyricsBtn_->setIcon(Theme::icon(Theme::Glyph::Lyrics, visible ? Theme::Highlight : Theme::Muted));
-    }
-    if (lyricsView_) lyricsView_->setStageAvailable(expanded_);
-    applyWindowBounds();
-    if (!expanded_ && visible) resize(qMin(width() + lyricsPanel_->width(), maximumWidth()), height());
-    else if (!expanded_ && !visible) resize(compactSize_.boundedTo(QSize(760, 680)).expandedTo(QSize(480, 340)));
-    if (visible) refreshLyrics();
-}
-
-void MainWindow::setLyricsStage(bool stage)
-{
-    const bool active = stage && expanded_ && lyricsPanel_->isVisible();
-    if (lyricsView_) {
-        lyricsView_->setStageMode(active);
-        if (active) {
-            lyricsView_->setMinimumWidth(0);
-            lyricsView_->setMaximumWidth(QWIDGETSIZE_MAX);
-        } else {
-            lyricsView_->setFixedWidth(300);
-        }
-    }
-    if (active) {
-        view_->hide();
-        albums_->hide();
-        viewBar_->hide();
-        search_->hide();
-        groups_->hide();
-        backCard_->hide();
-        queuePanel_->hide();
+    if (!lyricsView_) return;
+    if (visible) {
+        refreshLyrics();
+        lyricsView_->presentNear(this);
     } else {
-        refreshTracks();
+        lyricsView_->hide();
     }
 }
 
@@ -307,17 +274,14 @@ void MainWindow::setExpanded(bool expanded)
 {
     if (expanded == expanded_) return;
     setCollapsed(false);
-    if (!expanded && lyricsView_ && lyricsView_->isStageMode()) setLyricsStage(false);
     if (expanded) {
-        const int extraW = (lyricsPanel_ && lyricsPanel_->isVisible()) ? lyricsPanel_->width() : 0;
-        compactSize_ = QSize(qBound(480, width() - extraW, 760), qBound(340, height(), 680));
+        compactSize_ = size().boundedTo(QSize(760, 680)).expandedTo(QSize(480, 340));
     } else if (!isMaximized() && !isFullScreen()) {
         librarySize_ = size().expandedTo(QSize(880, 560));
     }
     expanded_ = expanded;
     sidebar_->setVisible(expanded);
     mode_->setChecked(expanded);
-    if (lyricsView_) lyricsView_->setStageAvailable(expanded);
     applyWindowBounds();
     if (expanded) {
         resize(librarySize_.expandedTo(QSize(880, 560)));
@@ -330,8 +294,7 @@ void MainWindow::setExpanded(bool expanded)
         search_->hide();
         groups_->hide();
         openAlbum_.clear();
-        const int extraW = (lyricsPanel_ && lyricsPanel_->isVisible()) ? lyricsPanel_->width() : 0;
-        resize(compactSize_.width() + extraW, compactSize_.height());
+        resize(compactSize_);
     }
     updateShellChrome();
     refreshTracks();
@@ -339,7 +302,6 @@ void MainWindow::setExpanded(bool expanded)
 
 void MainWindow::setQueueVisible(bool visible)
 {
-    if (visible && expanded_ && width() < sidePanelsNeed && !lyricsPanel_->isHidden()) setLyricsVisible(false);
     queueButton_->setVisible(visible || !playback_->queue().isEmpty());
     const int duration = reduceMotion_ || !isVisible() ? 0 : 200;
     if (visible) queuePanel_->show();

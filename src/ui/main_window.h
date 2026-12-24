@@ -95,7 +95,6 @@ private:
     void refreshLyrics();
     void updateLyricsPosition(qint64 positionMs);
     void setLyricsVisible(bool visible);
-    void setLyricsStage(bool stage);
     void fetchLyricsForCurrent(bool pickVersion = false);
     void saveLyricsManual(const QString &content, bool synced);
     void nudgeLyricsOffset(int newOffsetMs);
@@ -182,7 +181,6 @@ private:
     int artSize_ = 112;
     LayoutPreset layoutPreset_ = LayoutPreset::Classic;
 
-    QWidget *lyricsPanel_ = nullptr;
     LyricsView *lyricsView_ = nullptr;
     QToolButton *lyricsBtn_ = nullptr;
     QNetworkAccessManager *lyricsNet_ = nullptr;

@@ -98,6 +98,7 @@ MainWindow::MainWindow(QWidget *parent)
         play_->setIcon(Theme::icon(playing ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::OnAccent));
         updateTabDot();
         if (banner_) banner_->setPlaying(playing);
+        if (lyricsView_) lyricsView_->setPlaying(playing);
     });
     connect(playback_, &PlaybackController::positionChanged, this, [this](qint64 position, qint64 duration) {
         if (duration <= 0) return;

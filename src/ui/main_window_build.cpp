@@ -308,18 +308,22 @@ void MainWindow::buildUi()
     queuePanel_->hide();
     middle->addWidget(queuePanel_);
 
-    lyricsView_ = new LyricsView(root);
-    lyricsPanel_ = lyricsView_;
-    lyricsView_->setFixedWidth(300);
-    lyricsView_->hide();
+    lyricsView_ = new LyricsView(nullptr);
     connect(lyricsView_, &LyricsView::seekRequested, playback_, &PlaybackController::seek);
+    connect(lyricsView_, &LyricsView::previousRequested, playback_, &PlaybackController::previous);
+    connect(lyricsView_, &LyricsView::playPauseRequested, this, &MainWindow::playOrPause);
+    connect(lyricsView_, &LyricsView::nextRequested, playback_, &PlaybackController::next);
     connect(lyricsView_, &LyricsView::fetchRequested, this, [this] { fetchLyricsForCurrent(false); });
     connect(lyricsView_, &LyricsView::searchMatchesRequested, this, [this] { fetchLyricsForCurrent(true); });
     connect(lyricsView_, &LyricsView::saveManualRequested, this, &MainWindow::saveLyricsManual);
     connect(lyricsView_, &LyricsView::offsetChanged, this, &MainWindow::nudgeLyricsOffset);
-    connect(lyricsView_, &LyricsView::stageToggled, this, &MainWindow::setLyricsStage);
-    connect(lyricsView_, &LyricsView::closeRequested, this, [this] { setLyricsVisible(false); });
-    middle->addWidget(lyricsView_);
+    connect(lyricsView_, &LyricsView::visibilityChanged, this, [this](bool vis) {
+        if (!lyricsBtn_) return;
+        const QSignalBlocker b(lyricsBtn_);
+        lyricsBtn_->setChecked(vis);
+        lyricsBtn_->setIcon(Theme::icon(Theme::Glyph::Lyrics, vis ? Theme::Highlight : Theme::Muted));
+    });
+    connect(this, &QObject::destroyed, lyricsView_, &QObject::deleteLater);
 
     bodyLayout->addLayout(middle, 1);
 
@@ -399,7 +403,6 @@ void MainWindow::buildUi()
         const bool isSmart = item->data(Qt::UserRole).toInt() == 1;
         const int target = item->data(Qt::UserRole + 1).toInt();
         QTimer::singleShot(0, this, [this, isSmart, target] {
-            if (lyricsView_ && lyricsView_->isStageMode()) setLyricsStage(false);
             if (isSmart) {
                 activeSmartId_ = target;
                 source_ = Source::SmartPlaylist;
@@ -502,7 +505,7 @@ void MainWindow::buildUi()
     menu->addAction(tr("Show or hide playlist (Ctrl+P)"), this, [this] { setCollapsed(!collapsed_); });
     menu->addAction(tr("Search (Ctrl+F)"), this, [this] { showSearch(true); });
     menu->addAction(tr("Up next (Ctrl+U)"), this, [this] { setCollapsed(false); queueButton_->toggle(); });
-    menu->addAction(tr("Lyrics (Ctrl+Y)"), this, [this] { setLyricsVisible(!lyricsPanel_->isVisible()); });
+    menu->addAction(tr("Lyrics (Ctrl+Y)"), this, [this] { setLyricsVisible(!lyricsView_->isVisible()); });
     menu->addAction(tr("Equalizer… (Ctrl+E)"), this, &MainWindow::openEqualizer);
     menu->addSeparator();
     menu->addAction(tr("Settings… (Ctrl+,)"), this, [this] { openSettings(0); });
@@ -561,7 +564,6 @@ void MainWindow::buildUi()
     });
     connect(addTab_, &QToolButton::clicked, this, &MainWindow::newPlaylist);
     connect(sidebar_, &QListWidget::currentRowChanged, this, [this](int row) {
-        if (lyricsView_ && lyricsView_->isStageMode()) setLyricsStage(false);
         source_ = static_cast<Source>(row);
         openAlbum_.clear();
         reloadGroups();
@@ -619,7 +621,7 @@ void MainWindow::buildShortcuts()
     add(Qt::CTRL | Qt::Key_O, [this] { chooseFiles(); });
     add(Qt::CTRL | Qt::Key_S, [this] { playback_->setShuffle(!playback_->shuffle()); });
     add(Qt::CTRL | Qt::Key_E, [this] { openEqualizer(); });
-    add(Qt::CTRL | Qt::Key_Y, [this] { setLyricsVisible(!lyricsPanel_->isVisible()); });
+    add(Qt::CTRL | Qt::Key_Y, [this] { setLyricsVisible(!lyricsView_->isVisible()); });
     add(Qt::CTRL | Qt::Key_Q, [this] { close(); });
     add(Qt::CTRL | Qt::Key_Comma, [this] { openSettings(0); });
 

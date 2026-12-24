@@ -310,14 +310,6 @@ void MainWindow::refreshTracks()
     updatePlayingRow();
     updateBackCard();
     updateTabDot();
-    if (lyricsView_ && lyricsView_->isStageMode()) {
-        view_->hide();
-        albums_->hide();
-        viewBar_->hide();
-        search_->hide();
-        groups_->hide();
-        backCard_->hide();
-    }
 }
 
 // The sidebar list mirrors the (hidden) playlist tabs plus smart playlists.

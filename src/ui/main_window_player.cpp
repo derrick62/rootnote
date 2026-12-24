@@ -162,10 +162,10 @@ void MainWindow::refreshLyrics()
     if (!lyricsView_) return;
     const Track t = playback_->hasTrack() ? playback_->current() : Track{};
     const LyricsData data = t.id >= 0 ? loadLyricsForTrack(t.path) : LyricsData{};
-    lyricsView_->setTrack(t, t.id >= 0 ? coverFor(t.path) : QImage(), data, playback_->position());
+    lyricsView_->setTrack(t, t.id >= 0 ? coverFor(t.path) : QImage(), data, playback_->position(), playback_->isPlaying());
 
-    // Opt-in auto-fetch when the Lyrics panel is open and no local lyrics exist yet.
-    if (lyricsPanel_ && lyricsPanel_->isVisible() && t.id >= 0 && data.isEmpty()
+    // Opt-in auto-fetch when the Lyrics window is open and no local lyrics exist yet.
+    if (lyricsView_->isVisible() && t.id >= 0 && data.isEmpty()
         && QSettings().value(QStringLiteral("ui/lyrics-autofetch"), false).toBool()
         && !lyricsAutoFetched_.contains(t.path)) {
         lyricsAutoFetched_.insert(t.path);
@@ -175,7 +175,7 @@ void MainWindow::refreshLyrics()
 
 void MainWindow::updateLyricsPosition(qint64 positionMs)
 {
-    if (!lyricsPanel_ || !lyricsPanel_->isVisible() || !lyricsView_) return;
+    if (!lyricsView_ || !lyricsView_->isVisible()) return;
     lyricsView_->setPosition(positionMs);
 }
 

@@ -85,7 +85,7 @@ Artist and album cards provide a browsing layer above the track table. Album tra
 
 ## Lyrics, layouts, and scrobbling
 
-- **Lyrics (`Ctrl+Y`):** Opens the lyrics drawer. Loads sidecar `.lrc`/`.txt` files or embedded tags, highlights synced lines with toggleable **Auto** scrolling and click-to-seek, and includes an on-demand **Fetch** button (via LRCLIB) that saves lyrics locally for offline playback.
+- **Lyrics (`Ctrl+Y` or header Lyrics button):** Opens the dedicated themed Lyrics companion window neatly beside Rootnote (maximizable for full-screen karaoke). Loads sidecar `.lrc`/`.txt` files or embedded tags, highlights synced lines with toggleable **Auto** scrolling and click-to-seek, includes mini playback controls, and provides a `⋯` menu for LRCLIB **Fetch**, **Other versions…**, `-0.5s`/`+0.5s` sync nudging, and inline local editing.
 - **Layouts & Settings (`Ctrl+,`):** Choose between **Classic**, **Compact Dense**, **Spacious**, and **Mini Player** layouts, color themes, playback preferences, and the floating **Track preview** banner (`When unfocused`, `Always`, or `Off` — hovers to pause auto-hide and reveal quick Prev/Play-Pause/Next controls, click to focus Rootnote).
 - **Scrobbling:** Strictly opt-in (`Off` by default) for ListenBrainz and Last.fm, with an offline SQLite retry queue.
 
