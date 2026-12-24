@@ -9,6 +9,7 @@
 #include <QPainter>
 #include <QStyle>
 #include <QStylePainter>
+#include <QWheelEvent>
 #include <QUrl>
 
 #include <algorithm>
@@ -303,6 +304,21 @@ void SeekSlider::mousePressEvent(QMouseEvent *event)
         setValue(QStyle::sliderValueFromPosition(minimum(), maximum(), int(event->position().x()), width()));
     }
     QSlider::mousePressEvent(event); // the handle is now under the cursor, so dragging works
+}
+
+void SeekSlider::wheelEvent(QWheelEvent *event)
+{
+    if (wheelStep > 0 && maximum() > minimum()) {
+        const int delta = event->angleDelta().y();
+        if (delta != 0) {
+            const int next = qBound(minimum(), value() + (delta > 0 ? wheelStep : -wheelStep), maximum());
+            setValue(next);
+            emit wheelStepped(next);
+            event->accept();
+            return;
+        }
+    }
+    QSlider::wheelEvent(event);
 }
 
 } // namespace Rootnote

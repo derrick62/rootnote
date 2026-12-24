@@ -370,7 +370,8 @@ void MainWindow::showShortcuts()
 {
     const QList<QPair<QString, QString>> keys = {
         {tr("Space"), tr("Play or pause")}, {tr("Ctrl+Left / Right"), tr("Previous / next")},
-        {tr("Ctrl+S"), tr("Shuffle")}, {tr("Ctrl+D"), tr("Favorite")}, {tr("Ctrl+F"), tr("Search")},
+        {tr("Ctrl+S"), tr("Shuffle")}, {tr("Ctrl+D"), tr("Favorite")}, {tr("M"), tr("Mute / unmute")},
+        {tr("Ctrl+F / /"), tr("Search (Enter plays top match)")}, {tr("Ctrl+J"), tr("Jump to playing track")},
         {tr("Ctrl+L"), tr("Library mode")}, {tr("Ctrl+P"), tr("Show or hide playlist")},
         {tr("Ctrl+U"), tr("Up next")}, {tr("Ctrl+Y"), tr("Lyrics")}, {tr("Ctrl+E"), tr("Equalizer")},
         {tr("Ctrl+T"), tr("New playlist")}, {tr("Ctrl+O"), tr("Add files")}, {tr("Ctrl+Z"), tr("Undo")},

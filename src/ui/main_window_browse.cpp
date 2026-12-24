@@ -298,7 +298,10 @@ void MainWindow::refreshTracks()
             albumCover_->setVisible(true);
         }
     }
-    view_->setVisible(!grid);
+    const bool showFirstRun = emptyCard_ && !grid && source_ == Source::Playlist && activePlaylist() == 0
+                              && visible.isEmpty() && filter.isEmpty() && library_->tracks().isEmpty();
+    if (emptyCard_) emptyCard_->setVisible(showFirstRun);
+    view_->setVisible(!grid && !showFirstRun);
     albums_->setVisible(grid);
     if (grid) reloadAlbums();
     if (source_ == Source::Favorites && visible.isEmpty() && filter.isEmpty())

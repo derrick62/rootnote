@@ -71,6 +71,9 @@ void MainWindow::buildUi()
     artwork_ = label(QStringLiteral("artwork"), header);
     artwork_->setFixedSize(artSize, artSize);
     artwork_->setAlignment(Qt::AlignCenter);
+    artwork_->setCursor(Qt::PointingHandCursor);
+    artwork_->setToolTip(tr("Jump to playing track (Ctrl+J)"));
+    artwork_->installEventFilter(this);
     headerLayout->addWidget(artwork_, 0, Qt::AlignTop);
 
     auto *info = new QVBoxLayout;
@@ -85,6 +88,8 @@ void MainWindow::buildUi()
     names->setSpacing(0);
     title_ = new ElidedLabel(header);
     title_->setObjectName(QStringLiteral("title"));
+    title_->setCursor(Qt::PointingHandCursor);
+    title_->installEventFilter(this);
     subtitle_ = new ElidedLabel(header);
     subtitle_->setObjectName(QStringLiteral("subtitle"));
     for (QLabel *l : {title_, subtitle_}) l->setTextFormat(Qt::PlainText);
@@ -114,6 +119,7 @@ void MainWindow::buildUi()
     elapsed_ = label(QStringLiteral("time"), header);
     total_ = label(QStringLiteral("time"), header);
     seek_ = new SeekSlider(header);
+    seek_->wheelStep = 5000;
     seek_->setAccessibleName(tr("Position"));
     seekRow->addWidget(elapsed_);
     seekRow->addWidget(seek_, 1);
@@ -131,17 +137,23 @@ void MainWindow::buildUi()
     auto *next = button(Theme::Glyph::Next, tr("Next (Ctrl+Right)"), header);
     repeat_ = button(Theme::Glyph::Repeat, tr("Repeat"), header);
     repeat_->setCheckable(true);
+    mute_ = button(Theme::Glyph::Volume, tr("Mute / unmute (M)"), header);
+    mute_->setFixedSize(28, 28);
+    mute_->setIconSize({15, 15});
+    connect(mute_, &QToolButton::clicked, this, &MainWindow::toggleMute);
     volume_ = new SeekSlider(header);
+    volume_->wheelStep = 5;
     volume_->setRange(0, 100);
     volume_->setFixedWidth(100);
     volume_->setAccessibleName(tr("Volume"));
-    volume_->setToolTip(tr("Volume"));
+    volume_->setToolTip(tr("Volume (scroll to adjust)"));
     controls->addWidget(shuffle_);
     controls->addWidget(previous);
     controls->addWidget(play_);
     controls->addWidget(next);
     controls->addWidget(repeat_);
-    controls->addSpacing(24);
+    controls->addSpacing(18);
+    controls->addWidget(mute_);
     controls->addWidget(volume_);
     controls->addStretch();
     info->addLayout(controls);
@@ -272,6 +284,41 @@ void MainWindow::buildUi()
     view_ = new TrackView(root);
     view_->setModel(model_);
     center->addWidget(view_, 1);
+
+    emptyCard_ = new QWidget(root);
+    auto *emptyLayout = new QVBoxLayout(emptyCard_);
+    emptyLayout->setContentsMargins(24, 24, 24, 24);
+    emptyLayout->setSpacing(10);
+    emptyLayout->addStretch();
+    auto *emptyNote = new QLabel(QStringLiteral("♪"), emptyCard_);
+    emptyNote->setAlignment(Qt::AlignCenter);
+    emptyNote->setStyleSheet(QStringLiteral("font-size: 32px;"));
+    auto *emptyHeading = new QLabel(tr("Your library is empty"), emptyCard_);
+    emptyHeading->setObjectName(QStringLiteral("viewTitle"));
+    emptyHeading->setAlignment(Qt::AlignCenter);
+    auto *emptySub = new QLabel(tr("Scan your music folder or open audio files to start listening."), emptyCard_);
+    emptySub->setObjectName(QStringLiteral("subtitle"));
+    emptySub->setAlignment(Qt::AlignCenter);
+    emptySub->setWordWrap(true);
+    auto *emptyActions = new QHBoxLayout;
+    emptyActions->addStretch();
+    auto *scanBtn = textButton(tr("Scan music folder…"), emptyCard_);
+    scanBtn->setObjectName(QStringLiteral("pill"));
+    auto *openBtn = textButton(tr("Open files…"), emptyCard_);
+    openBtn->setObjectName(QStringLiteral("pill"));
+    connect(scanBtn, &QToolButton::clicked, this, &MainWindow::chooseFolder);
+    connect(openBtn, &QToolButton::clicked, this, &MainWindow::chooseFiles);
+    emptyActions->addWidget(scanBtn);
+    emptyActions->addWidget(openBtn);
+    emptyActions->addStretch();
+    emptyLayout->addWidget(emptyNote);
+    emptyLayout->addWidget(emptyHeading);
+    emptyLayout->addWidget(emptySub);
+    emptyLayout->addSpacing(4);
+    emptyLayout->addLayout(emptyActions);
+    emptyLayout->addStretch();
+    emptyCard_->hide();
+    center->addWidget(emptyCard_, 1);
     backCard_ = textButton(QString(), root);
     backCard_->setObjectName(QStringLiteral("back"));
     backCard_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
@@ -507,12 +554,17 @@ void MainWindow::buildUi()
     menu->addAction(tr("Up next (Ctrl+U)"), this, [this] { setCollapsed(false); queueButton_->toggle(); });
     menu->addAction(tr("Lyrics (Ctrl+Y)"), this, [this] { setLyricsVisible(!lyricsView_->isVisible()); });
     menu->addAction(tr("Equalizer… (Ctrl+E)"), this, &MainWindow::openEqualizer);
+    auto *sleepMenu = menu->addMenu(tr("Sleep timer"));
+    sleepMenu->addAction(tr("Off"), this, &MainWindow::cancelSleepTimer);
+    for (int mins : {15, 30, 45, 60})
+        sleepMenu->addAction(tr("%1 minutes").arg(mins), this, [this, mins] { setSleepTimer(mins, false); });
+    sleepMenu->addAction(tr("After current track"), this, [this] { setSleepTimer(0, true); });
     menu->addSeparator();
     menu->addAction(tr("Settings… (Ctrl+,)"), this, [this] { openSettings(0); });
     menu->addAction(tr("Keyboard shortcuts"), this, &MainWindow::showShortcuts);
     menu->addAction(tr("About Rootnote"), this, &MainWindow::showAbout);
     menu->addSeparator();
-    menu->addAction(tr("Quit"), this, &QWidget::close);
+    menu->addAction(tr("Quit"), this, &MainWindow::quitApp);
     reduceMotion_ = QSettings().value(QStringLiteral("ui/reduce-motion"), false).toBool();
     static_cast<TrackDelegate *>(view_->itemDelegate())->dense =
         QSettings().value(QStringLiteral("ui/dense"), false).toBool();
@@ -544,7 +596,13 @@ void MainWindow::buildUi()
         const R mode = playback_->repeat();
         playback_->setRepeat(mode == R::Off ? R::All : mode == R::All ? R::One : R::Off);
     });
-    connect(volume_, &QSlider::valueChanged, playback_, &PlaybackController::setVolume);
+    connect(volume_, &QSlider::valueChanged, this, [this](int v) {
+        if (v > 0 && muted_) muted_ = false;
+        if (v == 0 && !muted_) muted_ = true;
+        playback_->setVolume(v);
+        updateMuteIcon();
+    });
+    connect(seek_, &SeekSlider::wheelStepped, playback_, &PlaybackController::seek);
     connect(seek_, &QSlider::sliderMoved, this, [this](int v) { elapsed_->setText(formatTime(v)); });
     connect(seek_, &QSlider::sliderReleased, this, [this] { playback_->seek(seek_->value()); });
     connect(seek_, &QSlider::actionTriggered, this, [this](int action) {
@@ -557,6 +615,12 @@ void MainWindow::buildUi()
     connect(search_, &QLineEdit::textChanged, this, [this](const QString &text) {
         if (text.isEmpty()) refreshTracks(); // clearing is immediate
         else searchTimer_->start();
+    });
+    connect(search_, &QLineEdit::returnPressed, this, [this] {
+        if (model_->rowCount() > 0) {
+            playRow(0);
+            view_->setFocus();
+        }
     });
     connect(tabs_, &QTabBar::currentChanged, this, &MainWindow::refreshTracks);
     connect(tabs_, &QTabBar::tabBarClicked, this, [this](int tab) {
@@ -614,6 +678,13 @@ void MainWindow::buildShortcuts()
     add(Qt::CTRL | Qt::Key_Right, [this] { playback_->next(); });
     add(Qt::CTRL | Qt::Key_Left, [this] { playback_->previous(); });
     add(Qt::CTRL | Qt::Key_F, [this] { showSearch(true); });
+    add(Qt::Key_Slash, [this] {
+        if (!qobject_cast<QLineEdit *>(QApplication::focusWidget())) showSearch(true);
+    });
+    add(Qt::Key_M, [this] {
+        if (!qobject_cast<QLineEdit *>(QApplication::focusWidget())) toggleMute();
+    });
+    add(Qt::CTRL | Qt::Key_J, [this] { jumpToPlayingTrack(); });
     add(Qt::Key_Escape, [this] { showSearch(false); });
     add(Qt::CTRL | Qt::Key_L, [this] { setExpanded(!expanded_); });
     add(Qt::CTRL | Qt::Key_U, [this] { setCollapsed(false); queueButton_->toggle(); });
@@ -622,7 +693,7 @@ void MainWindow::buildShortcuts()
     add(Qt::CTRL | Qt::Key_S, [this] { playback_->setShuffle(!playback_->shuffle()); });
     add(Qt::CTRL | Qt::Key_E, [this] { openEqualizer(); });
     add(Qt::CTRL | Qt::Key_Y, [this] { setLyricsVisible(!lyricsView_->isVisible()); });
-    add(Qt::CTRL | Qt::Key_Q, [this] { close(); });
+    add(Qt::CTRL | Qt::Key_Q, [this] { quitApp(); });
     add(Qt::CTRL | Qt::Key_Comma, [this] { openSettings(0); });
 
     auto *remove = new QShortcut(QKeySequence::Delete, view_, nullptr, nullptr, Qt::WidgetShortcut);

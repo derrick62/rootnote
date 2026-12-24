@@ -134,7 +134,9 @@ Rootnote 0.2.0 is a major milestone release upgrading the audio playback engine,
 
 - Added a **unified themed rounded app shell** with an integrated title bar, far-left Rootnote logo, subtle rounded corners, native dragging/resizing, and purpose-driven window size bounds (Compact Mode: default `580×440`, bounded `480×340`–`760×680`; Library Mode: default `1100×700`, minimum `880×560`, unbounded max).
 - Added a **customizable floating track preview banner** (AIMP-style, non-focus-stealing themed pill) with configurable trigger mode (`When unfocused` / `Always` / `Off`), screen position (`Top center`, `Top right`, `Top left`, `Bottom center`, `Bottom right`), visual style (`Standard`, `Compact`, `Minimal`), display duration (`2 s`–`10 s`), opacity (`75%`–`100%`), countdown accent bar, hover playback controls, and a live **Preview banner** button in **Settings → Appearance**.
-- Added a dedicated **Lyrics companion window** (`Ctrl+Y` or the header Lyrics button) sharing Rootnote's themed rounded frameless shell and far-left logo — opens neatly beside the main window (keeping Compact Mode pure), includes a compact song strip with album art and mini playback controls, centered karaoke-style typography, click-to-seek, toggleable auto-scroll, and a clean `⋯` menu for LRCLIB **Fetch**, **Other versions…**, `-0.5s`/`+0.5s` sync offset nudging (saved to `.lrc`), inline local editing, instrumental detection, and opt-in auto-fetch.
+- Added a dedicated **Lyrics companion window** (`Ctrl+Y` or the header Lyrics button) sharing Rootnote's themed rounded frameless shell and far-left logo — opens neatly beside the main window (keeping Compact Mode pure), automatically fetches duration-matched synced lyrics from LRCLIB when none are saved locally (cached as `.lrc` for instant offline playback; configurable in Settings), highlights the active line with a tinted accent pill and auto-scrolls by default, supports click-to-seek and mini playback controls, and provides a `⋯` menu for **Other versions…**, `-0.5s`/`+0.5s` sync offset nudging, and inline local editing.
+- Added **System tray icon** with playback controls and optional *Minimize to tray on close* in Settings.
+- Added **One-click Mute (`M`)**, mouse-wheel volume (`±5%`) and seek (`±5 s`), **Sleep timer** (15–60 min with smooth 5-second fade-out, or *After current track*), **Search-to-Play** (`Ctrl+F` / `/` → `Enter`), click header artwork/title or `Ctrl+J` to **Jump to playing track**, a centered **First-run empty state**, accent-highlighted favorite heart, and an expanded themed **About Rootnote** dialog with **Copy system info**.
 - Added **Customizable layouts** (`Classic`, `Compact Dense`, `Spacious`, `Mini Player`) and a dedicated **Settings** dialog.
 - Added asynchronous **Audio conversion** (`MP3`, `FLAC`, `Opus`, `Ogg Vorbis`, `M4A`, `WAV`) via `ffmpeg` with metadata preservation.
 - Added strictly opt-in **Scrobbling** for ListenBrainz and Last.fm with an offline SQLite retry queue.
@@ -142,7 +144,7 @@ Rootnote 0.2.0 is a major milestone release upgrading the audio playback engine,
 ### Verification
 
 - Release build compiles cleanly on Debian/Kali `amd64`.
-- Automated core test suite passes (`17/17` tests in `ctest`).
+- Automated core test suite passes (`18/18` tests in `ctest`).
 - Built Debian package: `dist/rootnote_0.2.0_amd64.deb`.
 
 ## Rootnote 0.1.6 Beta

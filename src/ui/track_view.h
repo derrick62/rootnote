@@ -107,13 +107,17 @@ protected:
     void paintEvent(QPaintEvent *) override;
 };
 
-// A slider that jumps to the clicked point.
+// A slider that jumps to the clicked point and supports mouse-wheel stepping.
 class SeekSlider final : public QSlider {
     Q_OBJECT
 public:
     explicit SeekSlider(QWidget *parent = nullptr) : QSlider(Qt::Horizontal, parent) {}
+    int wheelStep = 0;
+signals:
+    void wheelStepped(int newValue);
 protected:
     void mousePressEvent(QMouseEvent *event) override;
+    void wheelEvent(QWheelEvent *event) override;
 };
 
 } // namespace Rootnote

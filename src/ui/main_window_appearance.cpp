@@ -173,6 +173,8 @@ void MainWindow::applyTheme()
     play_->setIcon(Theme::icon(playback_->isPlaying() ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::OnAccent));
     updateShellChrome();
     updateModes();
+    updateMuteIcon();
+    updateHeart();
     if (eqDialog_) eqDialog_->refreshTheme();
     if (settings_) settings_->refreshTheme();
     if (banner_) banner_->refreshTheme();
@@ -197,6 +199,14 @@ bool MainWindow::eventFilter(QObject *watched, QEvent *event)
             else importInto(localPaths(drop->mimeData()), id, -1, false, false);
         }
         return true;
+    }
+
+    if ((watched == artwork_ || watched == title_) && type == QEvent::MouseButtonPress) {
+        auto *mouse = static_cast<QMouseEvent *>(event);
+        if (mouse->button() == Qt::LeftButton && playback_->hasTrack()) {
+            jumpToPlayingTrack();
+            return true;
+        }
     }
 
     if (watched == shell_ || watched == titleBar_ || watched == header_) {
@@ -262,8 +272,8 @@ void MainWindow::setLyricsVisible(bool visible)
 {
     if (!lyricsView_) return;
     if (visible) {
-        refreshLyrics();
         lyricsView_->presentNear(this);
+        refreshLyrics();
     } else {
         lyricsView_->hide();
     }

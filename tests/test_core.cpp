@@ -4,7 +4,10 @@
 #include "platform/scrobbler.h"
 #include "ui/convert_dialog.h"
 #include "ui/equalizer_dialog.h"
+#include "ui/theme.h"
+#include "ui/track_view.h"
 
+#include <QApplication>
 #include <QDataStream>
 #include <QFile>
 #include <QJsonArray>
@@ -14,6 +17,7 @@
 #include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QWheelEvent>
 #include <QtTest>
 #include <cmath>
 
@@ -511,6 +515,40 @@ private slots:
         QCOMPARE(pending[0].title, QStringLiteral("Title"));
         s.removeQueued(id);
         QVERIFY(s.pendingScrobbles().isEmpty());
+    }
+
+    void seekSliderWheelAndVolumeGlyphs()
+    {
+        SeekSlider slider;
+        slider.setRange(0, 100);
+        slider.setValue(50);
+        slider.wheelStep = 5;
+
+        QSignalSpy spy(&slider, &SeekSlider::wheelStepped);
+        QWheelEvent up(QPointF(10, 10), QPointF(10, 10), QPoint(0, 0), QPoint(0, 120),
+                       Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(&slider, &up);
+        QCOMPARE(slider.value(), 55);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toInt(), 55);
+
+        slider.setValue(2);
+        QWheelEvent down(QPointF(10, 10), QPointF(10, 10), QPoint(0, 0), QPoint(0, -120),
+                         Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(&slider, &down);
+        QCOMPARE(slider.value(), 0);
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.takeFirst().at(0).toInt(), 0);
+
+        // Disabled when wheelStep == 0
+        slider.wheelStep = 0;
+        slider.setValue(50);
+        QApplication::sendEvent(&slider, &up);
+        QCOMPARE(spy.count(), 0);
+
+        // Volume / VolumeMuted vector icons render non-null pixmaps
+        QVERIFY(!Theme::icon(Theme::Glyph::Volume, QStringLiteral("#ffffff")).pixmap(16, 16).isNull());
+        QVERIFY(!Theme::icon(Theme::Glyph::VolumeMuted, QStringLiteral("#888888")).pixmap(16, 16).isNull());
     }
 };
 

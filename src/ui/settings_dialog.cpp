@@ -255,12 +255,19 @@ QWidget *SettingsDialog::appearancePage()
     });
     form->addRow(QString(), testBanner);
 
-    auto *autoLyrics = new QCheckBox(tr("Auto-fetch lyrics via LRCLIB when Lyrics panel is open"), widget);
-    autoLyrics->setChecked(QSettings().value(QStringLiteral("ui/lyrics-autofetch"), false).toBool());
+    auto *autoLyrics = new QCheckBox(tr("Auto-fetch synced lyrics via LRCLIB when Lyrics window is open"), widget);
+    autoLyrics->setChecked(QSettings().value(QStringLiteral("ui/lyrics-autofetch"), true).toBool());
     connect(autoLyrics, &QCheckBox::toggled, this, [](bool on) {
         QSettings().setValue(QStringLiteral("ui/lyrics-autofetch"), on);
     });
     form->addRow(tr("Lyrics"), autoLyrics);
+
+    auto *closeToTray = new QCheckBox(tr("Minimize to system tray when closing window"), widget);
+    closeToTray->setChecked(QSettings().value(QStringLiteral("ui/close-to-tray"), false).toBool());
+    connect(closeToTray, &QCheckBox::toggled, this, [](bool on) {
+        QSettings().setValue(QStringLiteral("ui/close-to-tray"), on);
+    });
+    form->addRow(tr("System tray"), closeToTray);
     layout->addLayout(form);
     layout->addStretch();
     return widget;

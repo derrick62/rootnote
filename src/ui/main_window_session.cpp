@@ -1,5 +1,6 @@
 // Remembering and restoring where the listener was.
 #include "ui/main_window_internal.h"
+#include <QSystemTrayIcon>
 
 namespace Rootnote {
 
@@ -199,8 +200,16 @@ void MainWindow::saveSession()
 
 void MainWindow::closeEvent(QCloseEvent *event)
 {
+    if (!quitting_ && tray_ && tray_->isVisible()
+        && QSettings().value(QStringLiteral("ui/close-to-tray"), false).toBool()) {
+        saveSession();
+        hide();
+        event->ignore();
+        return;
+    }
     if (lyricsView_) lyricsView_->close();
     if (banner_) banner_->dismiss();
+    if (tray_) tray_->hide();
     saveSession();
     QMainWindow::closeEvent(event);
 }

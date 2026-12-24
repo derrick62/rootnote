@@ -13,12 +13,14 @@ class QFileSystemWatcher;
 #include <QMainWindow>
 #include <QSet>
 
+class QAction;
 class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
 class QMenu;
 class QNetworkAccessManager;
+class QSystemTrayIcon;
 class QThread;
 class QTimer;
 class QToolButton;
@@ -99,6 +101,15 @@ private:
     void saveLyricsManual(const QString &content, bool synced);
     void nudgeLyricsOffset(int newOffsetMs);
     void showTrackBanner(bool forcePreview = false);
+    void toggleMute();
+    void updateMuteIcon();
+    void jumpToPlayingTrack();
+    void setSleepTimer(int minutes, bool afterTrack = false);
+    void cancelSleepTimer();
+    void stepSleepFade();
+    void setupTray();
+    void updateTray();
+    void quitApp();
     void convertSelectedTracks();
     void buildThemeMenu(QMenu *menu);
     void reloadAlbums();
@@ -202,7 +213,16 @@ private:
     QLabel *artwork_ = nullptr, *title_ = nullptr, *subtitle_ = nullptr, *elapsed_ = nullptr,
            *total_ = nullptr, *summary_ = nullptr, *status_ = nullptr;
     SeekSlider *seek_ = nullptr, *volume_ = nullptr;
-    QToolButton *play_ = nullptr, *shuffle_ = nullptr, *repeat_ = nullptr, *queueButton_ = nullptr, *collapse_ = nullptr, *addTab_ = nullptr;
+    QToolButton *play_ = nullptr, *shuffle_ = nullptr, *repeat_ = nullptr, *queueButton_ = nullptr, *collapse_ = nullptr, *addTab_ = nullptr, *mute_ = nullptr;
+    QWidget *emptyCard_ = nullptr;
+    QSystemTrayIcon *tray_ = nullptr;
+    QAction *trayNowPlaying_ = nullptr, *trayPlayPause_ = nullptr;
+    QTimer *sleepTimer_ = nullptr, *sleepFadeTimer_ = nullptr;
+    bool sleepAfterTrack_ = false;
+    int sleepRestoreVolume_ = -1;
+    int preMuteVolume_ = 80;
+    bool muted_ = false;
+    bool quitting_ = false;
     EqualizerDialog *eqDialog_ = nullptr;
     SettingsDialog *settings_ = nullptr;
     QComboBox *sortBox_ = nullptr;

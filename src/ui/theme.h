@@ -100,6 +100,7 @@ inline QIcon swatch(const Palette &p)
 enum class Glyph {
     Play, Pause, Previous, Next, Shuffle, Repeat, RepeatOne,
     Menu, Palette, Collapse, Expand, Library, Lyrics,
+    Volume, VolumeMuted,
     Minimize, Maximize, Restore, Close
 };
 
@@ -165,6 +166,26 @@ inline QIcon icon(Glyph glyph, const QString &color)
         p.setPen(Qt::NoPen);
         p.setBrush(c);
         p.drawEllipse(QPointF(46, 46), 5, 4);
+        break;
+    case Glyph::Volume:
+        p.setPen(Qt::NoPen);
+        p.setBrush(c);
+        p.drawRect(QRectF(10, 24, 10, 16));
+        triangle({18, 24}, {34, 14}, {34, 50});
+        triangle({18, 24}, {18, 40}, {34, 50});
+        p.setPen(line);
+        p.drawArc(QRectF(32, 20, 14, 24), -60 * 16, 120 * 16);
+        p.drawArc(QRectF(36, 12, 20, 40), -60 * 16, 120 * 16);
+        break;
+    case Glyph::VolumeMuted:
+        p.setPen(Qt::NoPen);
+        p.setBrush(c);
+        p.drawRect(QRectF(10, 24, 10, 16));
+        triangle({18, 24}, {34, 14}, {34, 50});
+        triangle({18, 24}, {18, 40}, {34, 50});
+        p.setPen(line);
+        p.drawLine(42, 24, 54, 40);
+        p.drawLine(54, 24, 42, 40);
         break;
     case Glyph::Palette:
         p.setPen(line);

@@ -12,11 +12,13 @@ Install the `amd64` `.deb` release package or build from source as described in 
 
 Rootnote opens in compact, playlist-first mode (`580×440` by default, bounded between `480×340` and `760×680` so it always stays compact). You can:
 
-- Play, pause, skip, seek, and change volume
-- Toggle shuffle and repeat
+- Play, pause, skip, seek, mute (`M` or speaker button), and scroll the mouse wheel over the seek bar (`±5 s`) or volume slider (`±5%`)
+- Toggle shuffle and repeat, or start a **Sleep timer** from the menu (`15`–`60 min` with a 5-second fade-out, or **After current track**)
 - Drag audio files, folders, or `.m3u`/`.m3u8` playlists into the player
+- Press `/` or `Ctrl+F` to filter and `Enter` to play the top match; click the header track title/artwork or press `Ctrl+J` to jump to the playing track
 - Collapse the playlist with the playlist button or `Ctrl+P`
 - Use `Ctrl+L` to switch to the expanded library workspace (`1100×700` by default, minimum `880×560`, resizable/maximizable)
+- Control playback from the **system tray** icon (and optionally enable **Minimize to system tray when closing window** in Settings → Appearance)
 
 Compact mode shows only the temporary **Now playing** session. Saved playlists and smart playlists live in Library mode.
 
@@ -85,7 +87,7 @@ Artist and album cards provide a browsing layer above the track table. Album tra
 
 ## Lyrics, layouts, and scrobbling
 
-- **Lyrics (`Ctrl+Y` or header Lyrics button):** Opens the dedicated themed Lyrics companion window neatly beside Rootnote (maximizable for full-screen karaoke). Loads sidecar `.lrc`/`.txt` files or embedded tags, highlights synced lines with toggleable **Auto** scrolling and click-to-seek, includes mini playback controls, and provides a `⋯` menu for LRCLIB **Fetch**, **Other versions…**, `-0.5s`/`+0.5s` sync nudging, and inline local editing.
+- **Lyrics (`Ctrl+Y` or header Lyrics button):** Opens the dedicated themed Lyrics companion window neatly beside Rootnote (maximizable for full-screen karaoke). Automatically fetches duration-matched synced lyrics from LRCLIB when none are saved locally (cached as `.lrc` for instant offline playback; can be disabled in Settings), highlights and auto-scrolls the active line by default with click-to-seek, includes mini playback controls, and provides a `⋯` menu for **Other versions…**, `-0.5s`/`+0.5s` sync nudging, and inline editing.
 - **Layouts & Settings (`Ctrl+,`):** Choose between **Classic**, **Compact Dense**, **Spacious**, and **Mini Player** layouts, color themes, playback preferences, and the floating **Track preview** banner (`When unfocused`, `Always`, or `Off` — hovers to pause auto-hide and reveal quick Prev/Play-Pause/Next controls, click to focus Rootnote).
 - **Scrobbling:** Strictly opt-in (`Off` by default) for ListenBrainz and Last.fm, with an offline SQLite retry queue.
 

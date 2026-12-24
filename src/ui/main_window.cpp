@@ -47,6 +47,7 @@ MainWindow::MainWindow(QWidget *parent)
         status_->setText(tr("Scanning… %1 of %2").arg(done).arg(total));
     });
     new Mpris(playback_, this);
+    setupTray();
     scrobbler_ = new Scrobbler(playback_, this);
     scrobbler_->openQueue();
     connect(scrobbler_, &Scrobbler::statusMessage, this, [this](const QString &m) { status_->setText(m); });
@@ -81,11 +82,17 @@ MainWindow::MainWindow(QWidget *parent)
         refreshTracks();
     });
     connect(playback_, &PlaybackController::currentChanged, this, [this] {
+        if (sleepAfterTrack_) {
+            sleepAfterTrack_ = false;
+            playback_->pause();
+            status_->setText(tr("Sleep timer finished — playback paused"));
+        }
         updateHeader();
         if (source_ == Source::Playlist && activePlaylist() == 0) refreshTracks();
         else updatePlayingRow();
         refreshLyrics();
         updateBackCard(); // offer the way back as soon as something else plays
+        updateTray();
         if (playback_->isPlaying()) showTrackBanner();
     });
     connect(playback_, &PlaybackController::queueChanged, this, &MainWindow::refreshQueue);
@@ -97,6 +104,7 @@ MainWindow::MainWindow(QWidget *parent)
     connect(playback_, &PlaybackController::stateChanged, this, [this](bool playing) {
         play_->setIcon(Theme::icon(playing ? Theme::Glyph::Pause : Theme::Glyph::Play, Theme::OnAccent));
         updateTabDot();
+        updateTray();
         if (banner_) banner_->setPlaying(playing);
         if (lyricsView_) lyricsView_->setPlaying(playing);
     });

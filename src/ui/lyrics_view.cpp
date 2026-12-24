@@ -584,12 +584,16 @@ void LyricsView::updateLineStyles(int activeRow)
         item->setFont(f);
         if (!data_.synced) {
             item->setForeground(QColor(Theme::Text));
+            item->setBackground(Qt::NoBrush);
         } else if (isActive) {
             item->setForeground(QColor(Theme::Highlight));
+            item->setBackground(QColor(Theme::PlayingRow));
         } else if (activeRow >= 0 && i < activeRow) {
             item->setForeground(QColor(Theme::Muted));
+            item->setBackground(Qt::NoBrush);
         } else {
             item->setForeground(QColor(Theme::Secondary));
+            item->setBackground(Qt::NoBrush);
         }
     }
 }

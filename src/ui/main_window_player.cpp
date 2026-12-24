@@ -4,6 +4,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSystemTrayIcon>
 #include <QUrlQuery>
 
 namespace Rootnote {
@@ -146,6 +147,7 @@ void MainWindow::updateHeart()
     const bool favorite = !found.isEmpty() && found.first().favorite;
     heart_->setEnabled(!found.isEmpty());
     heart_->setText(favorite ? QStringLiteral("♥") : QStringLiteral("♡"));
+    heart_->setStyleSheet(QStringLiteral("color: %1;").arg(favorite ? Theme::Highlight : Theme::Muted));
 }
 
 void MainWindow::toggleFavorite()
@@ -164,9 +166,9 @@ void MainWindow::refreshLyrics()
     const LyricsData data = t.id >= 0 ? loadLyricsForTrack(t.path) : LyricsData{};
     lyricsView_->setTrack(t, t.id >= 0 ? coverFor(t.path) : QImage(), data, playback_->position(), playback_->isPlaying());
 
-    // Opt-in auto-fetch when the Lyrics window is open and no local lyrics exist yet.
+    // Automatically fetch synced lyrics when the Lyrics window is open and none are saved yet.
     if (lyricsView_->isVisible() && t.id >= 0 && data.isEmpty()
-        && QSettings().value(QStringLiteral("ui/lyrics-autofetch"), false).toBool()
+        && QSettings().value(QStringLiteral("ui/lyrics-autofetch"), true).toBool()
         && !lyricsAutoFetched_.contains(t.path)) {
         lyricsAutoFetched_.insert(t.path);
         fetchLyricsForCurrent(false);
@@ -241,7 +243,7 @@ void MainWindow::fetchLyricsForCurrent(bool pickVersion)
                          : synced ? tr("Saved synced lyrics") : tr("Saved lyrics"));
     };
 
-    auto runSearch = [this, track, pickVersion, applyMatch]() {
+    auto runSearch = [this, track, pickVersion, applyMatch](const LrclibMatch &plainFallback = {}) {
         QUrl url(QStringLiteral("https://lrclib.net/api/search"));
         QUrlQuery q;
         q.addQueryItem(QStringLiteral("track_name"), track.title);
@@ -249,21 +251,41 @@ void MainWindow::fetchLyricsForCurrent(bool pickVersion)
             q.addQueryItem(QStringLiteral("artist_name"), track.artist);
         url.setQuery(q);
         QNetworkRequest req(url);
-        req.setRawHeader("User-Agent", "Rootnote/0.2.0 (https://github.com/derick/rootnote)");
+        req.setRawHeader("User-Agent", "Rootnote/0.2.0 (https://github.com/derrick62/rootnote)");
         QNetworkReply *reply = lyricsNet_->get(req);
-        connect(reply, &QNetworkReply::finished, this, [this, reply, track, pickVersion, applyMatch] {
+        connect(reply, &QNetworkReply::finished, this, [this, reply, track, pickVersion, applyMatch, plainFallback] {
             const QByteArray data = reply->error() == QNetworkReply::NoError ? reply->readAll() : QByteArray();
             reply->deleteLater();
             if (lyricsView_) lyricsView_->setBusy(false);
             const QVector<LrclibMatch> matches = parseLrclibMatches(data);
             if (matches.isEmpty()) {
+                if (!plainFallback.plainLyrics.isEmpty() || plainFallback.instrumental) {
+                    applyMatch(plainFallback);
+                    return;
+                }
                 status_->setText(tr("No lyrics found online"));
                 if (playback_->hasTrack() && playback_->current().path == track.path) refreshLyrics();
                 return;
             }
             if (!pickVersion) {
-                for (const LrclibMatch &m : matches)
-                    if (!m.syncedLyrics.isEmpty()) { applyMatch(m); return; }
+                // Prefer the synced match closest to the track's actual duration so timing stays accurate.
+                int bestIdx = -1;
+                int bestDiff = std::numeric_limits<int>::max();
+                for (int i = 0; i < matches.size(); ++i) {
+                    if (matches[i].syncedLyrics.isEmpty()) continue;
+                    const int diff = (track.durationSeconds > 0 && matches[i].duration > 0)
+                                         ? qAbs(matches[i].duration - track.durationSeconds)
+                                         : 0;
+                    if (diff < bestDiff) {
+                        bestDiff = diff;
+                        bestIdx = i;
+                    }
+                }
+                if (bestIdx >= 0) { applyMatch(matches[bestIdx]); return; }
+                if (!plainFallback.plainLyrics.isEmpty() || plainFallback.instrumental) {
+                    applyMatch(plainFallback);
+                    return;
+                }
                 applyMatch(matches.first());
                 return;
             }
@@ -301,7 +323,7 @@ void MainWindow::fetchLyricsForCurrent(bool pickVersion)
     url.setQuery(q);
 
     QNetworkRequest req(url);
-    req.setRawHeader("User-Agent", "Rootnote/0.2.0 (https://github.com/derick/rootnote)");
+    req.setRawHeader("User-Agent", "Rootnote/0.2.0 (https://github.com/derrick62/rootnote)");
     QNetworkReply *reply = lyricsNet_->get(req);
     connect(reply, &QNetworkReply::finished, this, [this, reply, applyMatch, runSearch] {
         const bool ok = reply->error() == QNetworkReply::NoError;
@@ -309,8 +331,14 @@ void MainWindow::fetchLyricsForCurrent(bool pickVersion)
         reply->deleteLater();
         const QVector<LrclibMatch> matches = parseLrclibMatches(data);
         if (!matches.isEmpty()) {
-            if (lyricsView_) lyricsView_->setBusy(false);
-            applyMatch(matches.first());
+            const LrclibMatch &m = matches.first();
+            if (!m.syncedLyrics.isEmpty() || m.instrumental) {
+                if (lyricsView_) lyricsView_->setBusy(false);
+                applyMatch(m);
+                return;
+            }
+            // Exact match had plain lyrics only — check search for a synced version before falling back.
+            runSearch(m);
             return;
         }
         runSearch();
@@ -350,6 +378,187 @@ void MainWindow::showTrackBanner(bool forcePreview)
         sample.durationSeconds = 215;
         banner_->present(sample, QImage(), true, reduceMotion_, this);
     }
+}
+
+void MainWindow::toggleMute()
+{
+    if (!volume_) return;
+    if (muted_ || volume_->value() == 0) {
+        muted_ = false;
+        const int target = preMuteVolume_ > 0 ? preMuteVolume_ : 80;
+        volume_->setValue(target);
+        status_->setText(tr("Unmuted (%1%)").arg(target));
+    } else {
+        preMuteVolume_ = volume_->value();
+        muted_ = true;
+        volume_->setValue(0);
+        status_->setText(tr("Muted"));
+    }
+    updateMuteIcon();
+}
+
+void MainWindow::updateMuteIcon()
+{
+    if (!mute_) return;
+    const bool isMuted = muted_ || (volume_ && volume_->value() == 0);
+    const auto glyph = isMuted ? Theme::Glyph::VolumeMuted : Theme::Glyph::Volume;
+    mute_->setProperty("glyph", int(glyph));
+    mute_->setIcon(Theme::icon(glyph, isMuted ? Theme::Highlight : Theme::Secondary));
+    mute_->setToolTip(isMuted ? tr("Unmute (M)") : tr("Mute (M)"));
+}
+
+void MainWindow::jumpToPlayingTrack()
+{
+    if (!playback_->hasTrack()) return;
+    setCollapsed(false);
+    // If the playing track is already in the visible list, scroll straight to it.
+    for (int i = 0; i < model_->tracks().size(); ++i) {
+        if (model_->tracks().at(i).id == playback_->current().id) {
+            const QModelIndex idx = model_->index(i);
+            view_->setCurrentIndex(idx);
+            view_->scrollTo(idx, QAbstractItemView::PositionAtCenter);
+            view_->setFocus();
+            return;
+        }
+    }
+    // Otherwise jump directly to Now playing where the active session lives.
+    search_->clear();
+    source_ = Source::Playlist;
+    sidebar_->setCurrentRow(0);
+    tabs_->setCurrentIndex(0);
+    refreshTracks();
+    for (int i = 0; i < model_->tracks().size(); ++i) {
+        if (model_->tracks().at(i).id == playback_->current().id) {
+            const QModelIndex idx = model_->index(i);
+            view_->setCurrentIndex(idx);
+            view_->scrollTo(idx, QAbstractItemView::PositionAtCenter);
+            view_->setFocus();
+            break;
+        }
+    }
+}
+
+void MainWindow::setSleepTimer(int minutes, bool afterTrack)
+{
+    cancelSleepTimer();
+    if (afterTrack) {
+        sleepAfterTrack_ = true;
+        status_->setText(tr("Sleep timer: pause after current track"));
+        return;
+    }
+    if (minutes <= 0) return;
+    if (!sleepTimer_) {
+        sleepTimer_ = new QTimer(this);
+        sleepTimer_->setSingleShot(true);
+        connect(sleepTimer_, &QTimer::timeout, this, [this] {
+            if (!playback_->isPlaying()) {
+                cancelSleepTimer();
+                return;
+            }
+            sleepRestoreVolume_ = playback_->volume();
+            if (!sleepFadeTimer_) {
+                sleepFadeTimer_ = new QTimer(this);
+                sleepFadeTimer_->setInterval(200);
+                connect(sleepFadeTimer_, &QTimer::timeout, this, &MainWindow::stepSleepFade);
+            }
+            sleepFadeTimer_->start();
+        });
+    }
+    const int waitMs = qMax(0, minutes * 60000 - 5000);
+    sleepTimer_->start(waitMs);
+    status_->setText(tr("Sleep timer set for %1 minutes").arg(minutes));
+}
+
+void MainWindow::stepSleepFade()
+{
+    const int cur = playback_->volume();
+    const int step = qMax(1, sleepRestoreVolume_ / 25); // 25 steps * 200ms = ~5s smooth fade
+    if (cur <= step) {
+        sleepFadeTimer_->stop();
+        playback_->pause();
+        if (sleepRestoreVolume_ >= 0) {
+            playback_->setVolume(sleepRestoreVolume_);
+            if (volume_) {
+                const QSignalBlocker b(volume_);
+                volume_->setValue(sleepRestoreVolume_);
+            }
+            sleepRestoreVolume_ = -1;
+        }
+        status_->setText(tr("Sleep timer finished — playback paused"));
+    } else {
+        playback_->setVolume(cur - step);
+    }
+}
+
+void MainWindow::cancelSleepTimer()
+{
+    const bool wasActive = sleepAfterTrack_
+                           || (sleepTimer_ && sleepTimer_->isActive())
+                           || (sleepFadeTimer_ && sleepFadeTimer_->isActive());
+    sleepAfterTrack_ = false;
+    if (sleepTimer_) sleepTimer_->stop();
+    if (sleepFadeTimer_) sleepFadeTimer_->stop();
+    if (sleepRestoreVolume_ >= 0) {
+        playback_->setVolume(sleepRestoreVolume_);
+        sleepRestoreVolume_ = -1;
+    }
+    if (wasActive && status_) status_->setText(tr("Sleep timer cancelled"));
+}
+
+void MainWindow::setupTray()
+{
+    if (!QSystemTrayIcon::isSystemTrayAvailable()) return;
+    tray_ = new QSystemTrayIcon(QIcon(Theme::appLogo(32, devicePixelRatioF())), this);
+    auto *menu = new QMenu(this);
+    trayNowPlaying_ = menu->addAction(tr("Nothing playing"));
+    trayNowPlaying_->setEnabled(false);
+    menu->addSeparator();
+    trayPlayPause_ = menu->addAction(tr("Play"), this, &MainWindow::playOrPause);
+    menu->addAction(tr("Next"), playback_, &PlaybackController::next);
+    menu->addAction(tr("Previous"), playback_, &PlaybackController::previous);
+    menu->addSeparator();
+    menu->addAction(tr("Show / Hide Rootnote"), this, [this] {
+        if (isVisible() && !isMinimized()) {
+            hide();
+        } else {
+            showNormal();
+            raise();
+            activateWindow();
+        }
+    });
+    menu->addAction(tr("Quit"), this, &MainWindow::quitApp);
+    tray_->setContextMenu(menu);
+    connect(tray_, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
+        if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+            if (isVisible() && !isMinimized()) {
+                hide();
+            } else {
+                showNormal();
+                raise();
+                activateWindow();
+            }
+        }
+    });
+    tray_->show();
+    updateTray();
+}
+
+void MainWindow::updateTray()
+{
+    if (!tray_) return;
+    const bool has = playback_->hasTrack();
+    const bool playing = playback_->isPlaying();
+    const QString label = has ? QStringLiteral("%1 · %2").arg(playback_->current().title, playback_->current().artist)
+                              : tr("Nothing playing");
+    tray_->setToolTip(has ? QStringLiteral("Rootnote — %1").arg(label) : QStringLiteral("Rootnote"));
+    if (trayNowPlaying_) trayNowPlaying_->setText(label);
+    if (trayPlayPause_) trayPlayPause_->setText(playing ? tr("Pause") : tr("Play"));
+}
+
+void MainWindow::quitApp()
+{
+    quitting_ = true;
+    close();
 }
 
 } // namespace Rootnote
