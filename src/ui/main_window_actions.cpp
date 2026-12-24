@@ -65,7 +65,9 @@ void MainWindow::watchFolders()
 
 void MainWindow::rememberPlaylist(int playlistId)
 {
-    const QVector<int> ids = library_->playlistTrackIds(playlistId);
+    const QVector<int> ids = (playlistId == 0 && !playback_->context().isEmpty())
+                                 ? idsOf(playback_->context())
+                                 : library_->playlistTrackIds(playlistId);
     undo_.push_back([this, playlistId, ids] { savePlaylist(playlistId, ids); });
     if (undo_.size() > 30) undo_.removeFirst();
 }
@@ -97,7 +99,7 @@ void MainWindow::scanLibrary()
 void MainWindow::savePlaylist(int playlistId, const QVector<int> &ids)
 {
     if (!library_->setPlaylistTracks(playlistId, ids)) return;
-    if (playback_->contextKey() == QStringLiteral("playlist:%1").arg(playlistId))
+    if (playlistId == 0 || playback_->contextKey() == QStringLiteral("playlist:%1").arg(playlistId))
         playback_->updateContext(library_->tracksByIds(ids));
     if (source_ == Source::Playlist && playlistId == activePlaylist()) refreshTracks();
 }
@@ -105,7 +107,9 @@ void MainWindow::savePlaylist(int playlistId, const QVector<int> &ids)
 void MainWindow::insertIntoPlaylist(int playlistId, const QVector<int> &ids, int row)
 {
     if (playlistId < 0) return;
-    QVector<int> list = library_->playlistTrackIds(playlistId);
+    QVector<int> list = (playlistId == 0 && !playback_->context().isEmpty())
+                            ? idsOf(playback_->context())
+                            : library_->playlistTrackIds(playlistId);
     int at = row < 0 ? list.size() : qMin(row, int(list.size()));
     for (int id : ids) list.insert(at++, id);
     savePlaylist(playlistId, list);

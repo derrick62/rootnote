@@ -78,7 +78,11 @@ void MainWindow::reloadGroups()
 
 QVector<Track> MainWindow::sourceTracks() const
 {
-    if (source_ == Source::Playlist) return library_->tracksByIds(library_->playlistTrackIds(activePlaylist()));
+    if (source_ == Source::Playlist) {
+        if (activePlaylist() == 0 && !playback_->context().isEmpty())
+            return playback_->context();
+        return library_->tracksByIds(library_->playlistTrackIds(activePlaylist()));
+    }
     if (source_ == Source::SmartPlaylist) {
         for (const SmartPlaylist &sp : library_->smartPlaylists())
             if (sp.id == activeSmartId_)

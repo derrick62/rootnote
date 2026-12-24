@@ -82,7 +82,8 @@ MainWindow::MainWindow(QWidget *parent)
     });
     connect(playback_, &PlaybackController::currentChanged, this, [this] {
         updateHeader();
-        updatePlayingRow();
+        if (source_ == Source::Playlist && activePlaylist() == 0) refreshTracks();
+        else updatePlayingRow();
         refreshLyrics();
         updateBackCard(); // offer the way back as soon as something else plays
         if (playback_->isPlaying()) showTrackBanner();

@@ -20,7 +20,8 @@ void MainWindow::updatePlayingRow()
 {
     int row = -1;
     if (playback_->hasTrack()) {
-        const int listIndex = playback_->contextKey() == viewKey() ? playback_->currentIndex() : -1;
+        const bool isNowPlaying = source_ == Source::Playlist && activePlaylist() == 0 && !playback_->context().isEmpty();
+        const int listIndex = (playback_->contextKey() == viewKey() || isNowPlaying) ? playback_->currentIndex() : -1;
         row = sourceRows_.indexOf(listIndex);
         if (listIndex < 0) {
             for (int i = 0; i < model_->tracks().size(); ++i)
@@ -28,6 +29,8 @@ void MainWindow::updatePlayingRow()
         }
     }
     model_->setPlayingRow(row);
+    if (row >= 0 && source_ == Source::Playlist && activePlaylist() == 0)
+        view_->scrollTo(model_->index(row), QAbstractItemView::EnsureVisible);
 }
 
 void MainWindow::updateHeader()

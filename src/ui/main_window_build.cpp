@@ -363,7 +363,9 @@ void MainWindow::buildUi()
     footerLayout->addWidget(status_, 1);
     saveAs_ = textButton(tr("Save as playlist"), footer);
     connect(saveAs_, &QToolButton::clicked, this, [this] {
-        const QVector<int> ids = library_->playlistTrackIds(0);
+        const QVector<int> ids = !playback_->context().isEmpty()
+                                     ? idsOf(playback_->context())
+                                     : library_->playlistTrackIds(0);
         if (ids.isEmpty()) return;
         const QString name = QInputDialog::getText(this, tr("Save as playlist"), tr("Name")).trimmed();
         if (name.isEmpty()) return;
