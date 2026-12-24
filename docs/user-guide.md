@@ -22,9 +22,11 @@ Rootnote opens in compact, playlist-first mode (`580×440` by default, bounded b
 
 Compact mode shows only the temporary **Now playing** session. Saved playlists and smart playlists live in Library mode.
 
-## Add music
+## Add music & keep your library fresh
 
-Use **Open files** or **Scan folder**, drag files/folders into Rootnote, or double-click an associated audio file in your file manager. Supported formats include MP3, FLAC, Ogg, WAV, M4A, and AAC, depending on the codecs installed on your system.
+Use **Add files…** or **Add folder…**, drag files/folders into Rootnote, or double-click an associated audio file in your file manager. Supported formats include MP3, FLAC, Ogg, WAV, M4A, and AAC, depending on the codecs installed on your system.
+
+Every folder you add via **Add folder…** (or the welcome card's **Scan music folder…**) is automatically watched for new, moved, or deleted tracks. Whenever you want to trigger a manual refresh right away, click the circular **Refresh** button in the tab bar or Library view bar, choose **Rescan library (`F5`)** from the menu, or press **`F5`** / **`Ctrl+R`**.
 
 Opening a file, multiple selected files, or a folder from the file manager starts a fresh temporary listening session. The current queue is cleared, playback begins with the new selection, and saved playlists are not modified. Use **Add files** or **Add to queue** inside Rootnote when you want to preserve the current session.
 

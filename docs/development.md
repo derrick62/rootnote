@@ -1,6 +1,6 @@
 # Development guide
 
-## Local workflow
+## Build and run locally
 
 ```bash
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
@@ -8,69 +8,62 @@ cmake --build build -j"$(nproc)"
 ./build/rootnote
 ```
 
-Keep public headers beside their implementation files. Prefer small classes with one responsibility and use Qt signals for observable state changes.
+## Running the test suite
 
-## Suggested implementation order
+`rootnote_tests` (`tests/test_core.cpp`) runs 18 automated tests covering:
+- Stable track IDs across rescans and duration extraction
+- Queue transitions, repeat, shuffle, and live playback-context edits
+- ReplayGain math & peak-clipping prevention
+- 10-band Equalizer DSP, clamping, and presets
+- Gapless and crossfade transitions (via GStreamer `fakesink` in offscreen mode)
+- Library sorting and missing-value ordering
+- `.m3u`/`.m3u8` export and import round-trip
+- TagLib tag editing persistence across rescans
+- Smart playlists CRUD and rule evaluation
+- `.lrc` parser, `[offset:...]` nudging, sidecar discovery, and LRCLIB multi-match/instrumental parsing
+- `ffmpeg` audio conversion
+- Scrobbler rules, ListenBrainz/Last.fm payloads, and offline SQLite queue
+- `SeekSlider` mouse-wheel stepping/clamping and vector glyph rendering
 
-1. Add a `Track` domain type and a library database schema.
-2. Implement folder scanning and metadata extraction.
-3. Connect the playback controller to GStreamer.
-4. Add a real queue and playlist model.
-5. Add settings persistence and a folder-picker flow.
-6. Add MPRIS and media-key integration.
+Run headless tests (clearing `QT_QPA_PLATFORMTHEME` if your desktop forces a Qt theme):
 
-## Code quality
+```bash
+QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= ctest --test-dir build --output-on-failure -V
+```
 
-Build with warnings enabled. Before merging a feature, update the relevant documentation and add a focused test where the behavior is not obvious from the code.
+## Packaging a Debian `.deb`
+
+```bash
+umask 022 && ./packaging/build-deb.sh
+sudo apt install --reinstall ./dist/rootnote_0.2.0_amd64.deb
+```
+
+`packaging/build-deb.sh` builds a Release binary, stages files via `packaging/debian/control`, registers audio/video MIME associations (`packaging/rootnote.desktop`), installs `packaging/rootnote.svg`, and produces `dist/rootnote_<version>_amd64.deb`.
+
+## Code organization
+
+- `src/main.cpp`: single-instance IPC and `QT_AUDIO_BACKEND=pulseaudio` bootstrap (required to avoid Qt 6.11's PipeWire Bluetooth disconnect segfault).
+- `src/library/`: `music_library.*`, `lyrics.*`.
+- `src/playback/`: `playback_controller.*` (dual-deck GStreamer 1.0 engine + `applyDeckDevice()` Bluetooth sink routing).
+- `src/platform/`: `mpris.*`, `scrobbler.*`.
+- `src/ui/`:
+  - `main_window.h`, `main_window_internal.h`, and 7 focused `.cpp` modules (`main_window`, `_build`, `_appearance`, `_browse`, `_player`, `_session`, `_actions`)
+  - `theme.h` (semantic palettes, custom accent generator, `QPainter` vector glyphs)
+  - `track_view.*` (`TrackView`, `TrackModel`, `PlaylistTabs`, `SeekSlider` with wheel support)
+  - `lyrics_view.*` (dedicated themed Lyrics companion window)
+  - `track_banner.*` (customizable floating Track Preview Banner)
+  - Dialogs: `equalizer_dialog.*`, `settings_dialog.*`, `tag_editor_dialog.*`, `smart_playlist_dialog.*`, `convert_dialog.*`, `scrobble_dialog.*`
 
 ## Clean rebuild troubleshooting
 
-Qt's Meta-Object Compiler generates code for classes containing `Q_OBJECT`. After changing a Qt header, use a clean build if the linker reports an undefined vtable or `staticMetaObject`:
+Qt's MOC generates code for `Q_OBJECT` classes. After modifying headers, if the linker reports an undefined vtable or `staticMetaObject`, perform a clean configure/build in a fresh build directory rather than deleting user data or source files:
 
 ```bash
-rm -rf /tmp/rootnote-build
-cmake -S . -B /tmp/rootnote-build -DCMAKE_BUILD_TYPE=Debug
-cmake --build /tmp/rootnote-build -j"$(nproc)"
+rm -rf build
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build -j"$(nproc)"
 ```
-
-Do not delete the source tree or the project's user data while troubleshooting. If multimedia or SQLite components are missing, install `qt6-multimedia-dev` and `libqt6sql6-sqlite`.
 
 ## Definition of done
 
-A feature is complete when its code is separated into the correct layer, builds with warnings enabled, has a usable UI path, handles the obvious failure case, and has its behavior recorded in the product or development documentation.
-
-## Current build and test workflow
-
-The project builds a reusable core library, the Rootnote executable, and the Qt core test executable:
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
-cmake --build build -j"$(nproc)"
-ctest --test-dir build --output-on-failure
-```
-
-If the desktop environment forces a Qt platform theme during headless testing, run tests with the theme override cleared:
-
-```bash
-QT_QPA_PLATFORM=offscreen QT_QPA_PLATFORMTHEME= ctest --test-dir build --output-on-failure
-```
-
-The test suite (`tests/test_core.cpp`, 17 test cases) covers stable IDs during rescans, duration extraction, favorites, playlist ordering, queue transitions, repeat, shuffle, playback-context edits, ReplayGain math & clipping prevention, 10-band EQ DSP & presets, gapless & crossfade transitions, library sorting, `.m3u`/`.m3u8` round-trip, TagLib tag editing, smart playlists, `.lrc`/LRCLIB lyrics parsing & saving, `ffmpeg` audio conversion, and scrobbler rules & offline queue.
-
-## Current UI modes
-
-- Compact mode (`580×440` default, bounded `480×340`–`760×680`) is the default playlist-first player.
-- `Ctrl+P` collapses or restores the playlist/player body.
-- `Ctrl+L` toggles the expanded library workspace (`1100×700` default, minimum `880×560`, maximizable).
-- `Ctrl+E` opens the 10-band Equalizer; `Ctrl+Y` toggles the Lyrics drawer; `Ctrl+,` opens Settings.
-- The themed frameless shell adapts to all built-in palettes and custom accent colors.
-
-## Current packaging
-
-`packaging/build-deb.sh` builds `dist/rootnote_<version>_amd64.deb` using `packaging/debian/control`, registering audio/video MIME associations and installing the scalable Rootnote SVG icon.
-
-## 0.2.0 implementation notes
-
-- `PlaybackController` uses dual GStreamer 1.0 decks (`gstreamer-1.0` + `equalizer-10bands`) and `main.cpp` defaults `QT_AUDIO_BACKEND=pulseaudio` to avoid Qt 6.11's native PipeWire Bluetooth disconnect segfault.
-- `MainWindow` is split into `main_window.cpp`, `main_window_build.cpp`, `main_window_appearance.cpp`, `main_window_browse.cpp`, `main_window_player.cpp`, `main_window_session.cpp`, and `main_window_actions.cpp`.
-- Dedicated dialogs live in `src/ui/` (`equalizer_dialog`, `tag_editor_dialog`, `smart_playlist_dialog`, `convert_dialog`, `scrobble_dialog`, `settings_dialog`).
+A change is complete when it lives in the right architectural layer, compiles cleanly without warnings, has a clear zero-friction UI path, preserves existing user preferences, includes focused unit tests where applicable, passes `ctest`, and updates the relevant docs.

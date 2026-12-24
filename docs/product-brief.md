@@ -2,69 +2,55 @@
 
 ## Vision
 
-Rootnote is a fast, local-first music player for Linux users who want the control of a classic desktop player with the polish of a modern application.
+Rootnote is a fast, local-first music player for Linux users who want the speed and control of a classic desktop player with the cohesion and polish of a modern native application.
 
 ## Audience
 
-- Music collectors with local libraries
-- Linux power users
-- People who value keyboard control and customization
-- Listeners who want advanced playback without a streaming subscription
+- Music collectors with local libraries who want instant access to their files
+- Linux desktop users who appreciate native performance, keyboard control, and clean theming
+- Listeners who want serious playback features (equalizer, crossfade, gapless, ReplayGain, synced lyrics) without accounts, telemetry, or streaming subscriptions
 
 ## Product principles
 
-- **Local first:** files, metadata, playlists, and settings belong to the user.
-- **Power without clutter:** advanced features are discoverable but do not overwhelm the default view.
-- **Fast by default:** startup, search, and playback should feel immediate.
-- **Customizable:** compact and expanded layouts should both be first-class experiences.
-- **Linux-native:** integrate with media keys, MPRIS, desktop themes, and Debian packaging.
-
-## MVP success criteria
-
-Someone can install Rootnote, select a music directory, find an album quickly, start playback, create a playlist, and control playback from their keyboard without reading documentation.
-
-## Current product scope
-
-As of **0.2.0**, Rootnote has completed its Phase 1, Phase 2, and core Phase 3 goals: dual-deck GStreamer playback (crossfade, gapless, ReplayGain, 10-band equalizer), compact and expanded presentation with purpose-driven window bounds and a unified themed rounded shell, persistent & smart playlists, `.m3u`/`.m3u8` import/export, sorting, TagLib metadata & cover-art editing, synced `.lrc`/embedded/LRCLIB lyrics, `ffmpeg` audio conversion, opt-in ListenBrainz/Last.fm scrobbling, MPRIS desktop controls, and 17 automated core tests.
-
-Formal license publication, a signed APT repository, non-`amd64` builds, and Flatpak distribution remain future work.
+- **Local first:** music files, metadata, playlists, cached lyrics, and settings live on the user's machine.
+- **Zero unnecessary friction:** everyday things — opening a file, auto-watching added music folders, fetching & highlighting synced lyrics, resuming a previous session, or muting with a single key — should just work without configuration.
+- **Power without clutter:** advanced tools (10-band EQ, smart playlists, batch tag editor, audio converter, scrobbler, banner customization) stay cleanly tucked away until needed.
+- **Cohesive across every surface:** Compact Mode, Library Mode, the Lyrics companion window, the floating Track Preview Banner, and every dialog share one themed visual language and remember their window placement.
+- **Linux-native:** integrates with MPRIS media keys, system tray, PipeWire/PulseAudio Bluetooth devices, desktop file associations, and Debian packaging.
 
 ## Product boundary
 
-Rootnote is a local-first desktop player. Streaming services, accounts, cloud synchronization, mobile clients, and social features are outside the first release. They must not complicate the core local-library experience.
+Rootnote is a local-first desktop player. Streaming catalogs, user accounts, cloud library synchronization, and social feeds are out of scope. Network access is used strictly for optional or transparent helper features that enhance local files (LRCLIB synced lyrics cached locally as `.lrc`, and strictly opt-in ListenBrainz/Last.fm scrobbling).
 
-## Experience direction
+## Current product scope (v0.2.0 Beta)
 
-Rootnote takes inspiration from AIMP's compactness, speed, playlist control, and power-user features. It should also borrow the best modern conventions from polished library players: clear hierarchy, fast search, useful album artwork, strong keyboard support, and a refined dark theme. Inspiration must not copy another product's branding, assets, or exact visual design.
+Rootnote has completed its foundation, playback-quality, and power-user polish milestones:
 
-## Primary layout
+- **Audio core:** dual-deck GStreamer 1.0 engine with equal-power crossfade, gapless playback, ReplayGain (with clipping prevention), live 10-band Equalizer with presets, and resilient Linux/Bluetooth audio routing.
+- **Two coordinated modes:** playlist-first **Compact Mode** (`580×440`, bounded `480×340`–`760×680`) and expandable **Library Mode** (`1100×700`, freely resizable/maximizable) sharing live playback state, unified frameless themed rounded shell, 4 layout presets, and per-mode window position memory.
+- **Companion surfaces:** dedicated themed **Lyrics companion window** (automatic duration-matched LRCLIB synced lyrics, active-line highlighting & auto-scroll, click-to-seek, offset nudging, inline editing) and customizable **Floating Track Preview Banner** (AIMP-style non-focus-stealing pill with hover controls).
+- **Library & playlists:** auto-watched music folders with visible **Refresh (`F5`)**, recursive SQLite scanning, sorting, album/artist cover browsing, persistent playlists, rule-based **Smart Playlists**, `.m3u`/`.m3u8` import/export, TagLib single/batch tag & artwork editing, and asynchronous `ffmpeg` audio conversion.
+- **Daily-use polish:** system tray icon with optional minimize-to-tray, sleep timer with smooth 5-second fade-out, one-click mute (`M`), mouse-wheel volume & seek, zero-mouse search-to-play (`/` / `Ctrl+F` → `Enter`), click-to-jump to playing track (`Ctrl+J`), **Back to last session** resume, MPRIS controls, opt-in scrobbling, and 18 automated core tests.
 
-- Left sidebar: Library, All tracks, Artists, Albums, Genres, Favorites, and Playlists.
-- Center workspace: the active library view with sortable, searchable track rows.
-- Right panel: the current queue, with reorder and remove actions planned.
-- Bottom player bar: artwork/title, transport controls, seek position, volume, and playback status.
+### Remaining future milestones
+- Formal open-source license publication
+- Signed APT repository and non-`amd64` builds
+- Flatpak distribution
 
-The compact player view and expanded library view are both first-class goals. Customization should be introduced after the core layout is stable.
+## Actual primary layout
 
-## Feature phases
-
-### Phase 1 — playable foundation
-
-SQLite library, folder scanning, basic metadata, local playback, track table, queue, and persistent settings.
-
-### Phase 2 — music-player quality
-
-Accurate metadata and embedded artwork, playlists, search/filtering, sorting, next/previous behavior, gapless playback, ReplayGain, crossfade, and keyboard/media-key controls.
-
-### Phase 3 — power-user polish
-
-Tag editing, audio conversion, customizable layouts, themes, smart playlists, lyrics, scrobbling, MPRIS controls, and robust import/export.
+- **Unified title bar:** far-left Rootnote logo, window title, and themed window controls (`Lyrics`, `Library mode`, `Collapse`, `Menu`, minimize/maximize/close).
+- **Top player header:** square album artwork (click to jump to playing track), elided track title & artist/album, accent-highlighted favorite heart (`♥`), seek bar with elapsed/total time, transport controls (Shuffle, Previous, Play/Pause, Next, Repeat), speaker mute button, and volume slider.
+- **Center workspace:**
+  - In **Compact Mode**: temporary **Now playing** tab bar with one-click Refresh (`F5`), searchable track list, first-run empty state when library is empty, and **Back to last session** resume card at the bottom.
+  - In **Library Mode**: left category & playlist/smart-playlist sidebar, optional group column, view header with Sort/Refresh/Play/Shuffle, album/artist cover grid or track list, and toggleable **Up next** queue panel.
+- **Companion windows:** independent, theme-matched **Lyrics** window (`Ctrl+Y`) and floating **Track Preview Banner**.
 
 ## Acceptance criteria
 
-- A clean install starts without requiring a terminal.
-- Scanning a folder is recursive, repeatable, and does not duplicate tracks.
-- A track remains playable after restarting the application.
-- The UI remains responsive during scanning.
-- Library data is stored in the user's application-data directory, not in the source tree.
-- Every new feature updates the relevant documentation and preserves the local-first boundary.
+- A clean install launches from the desktop menu without requiring a terminal.
+- Adding a music folder automatically watches it for future additions, renames, or removals, and a visible Refresh (`F5`) action is always one click away.
+- Tracks remain playable and resume reliably across restarts; switching modes never interrupts playback.
+- Opening Lyrics automatically loads or fetches synced lyrics and highlights the active line with no manual setup.
+- Library data, settings, and cached lyrics live in user application-data directories, never in the source tree.
+- Every release passes the automated core test suite and builds cleanly as an `amd64` `.deb` package.
