@@ -46,6 +46,9 @@ public:
     void setLastFmCredentials(const QString &apiKey, const QString &apiSecret, const QString &sessionKey);
 
     void testConnection();
+    // Last.fm desktop sign-in: fetch a token, approve it in the browser, then finish.
+    void beginLastFmSignIn();
+    void finishLastFmSignIn();
     void flushQueue();
 
     // Pure helpers (unit-tested directly)
@@ -60,6 +63,8 @@ public:
 
 signals:
     void statusMessage(const QString &message);
+    void lastFmAwaitingApproval();
+    void lastFmConnected(const QString &sessionKey);
 
 private:
     void onTrackChanged();
@@ -73,6 +78,7 @@ private:
     QString connection_;
 
     bool enabled_ = false;
+    QString lfmToken_;
     QString lbToken_;
     QString lfmApiKey_;
     QString lfmApiSecret_;

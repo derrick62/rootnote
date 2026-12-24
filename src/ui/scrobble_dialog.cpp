@@ -12,12 +12,14 @@
 
 namespace Rootnote {
 
-ScrobbleDialog::ScrobbleDialog(Scrobbler *scrobbler, QWidget *parent)
+ScrobbleDialog::ScrobbleDialog(Scrobbler *scrobbler, QWidget *parent, bool embedded)
     : QDialog(parent), scrobbler_(scrobbler)
 {
     setWindowTitle(tr("Scrobbling"));
-    setMinimumWidth(460);
+    if (embedded) setWindowFlags(Qt::Widget);
+    else setMinimumWidth(460);
 
+    if (!embedded) // inside Settings it takes, and follows, that window's style
     setStyleSheet(Theme::styleSheet()
                   + QStringLiteral(
                         "QPushButton{background:%1;border-radius:6px;padding:6px 14px}"
@@ -25,10 +27,10 @@ ScrobbleDialog::ScrobbleDialog(Scrobbler *scrobbler, QWidget *parent)
                         .arg(Theme::Raised, Theme::PlayingRow));
 
     auto *outer = new QVBoxLayout(this);
-    outer->setContentsMargins(16, 14, 16, 14);
+    outer->setContentsMargins(embedded ? 0 : 16, embedded ? 0 : 14, embedded ? 0 : 16, embedded ? 0 : 14);
     outer->setSpacing(10);
 
-    enabled_ = new QCheckBox(tr("Enable scrobbling (opt-in; zero network traffic when off)"), this);
+    enabled_ = new QCheckBox(tr("Enable scrobbling (nothing is sent while this is off)"), this);
     enabled_->setChecked(scrobbler_->isEnabled());
     outer->addWidget(enabled_);
 
@@ -56,6 +58,25 @@ ScrobbleDialog::ScrobbleDialog(Scrobbler *scrobbler, QWidget *parent)
 
     connect(scrobbler_, &Scrobbler::statusMessage, status_, &QLabel::setText);
 
+    auto *connectRow = new QHBoxLayout;
+    auto *signIn = new QPushButton(tr("Connect Last.fm…"), this);
+    auto *finish = new QPushButton(tr("Finish connecting"), this);
+    finish->setEnabled(false);
+    connectRow->addWidget(signIn);
+    connectRow->addWidget(finish);
+    connectRow->addStretch();
+    outer->addLayout(connectRow);
+    connect(signIn, &QPushButton::clicked, this, [this] {
+        saveFields();
+        scrobbler_->beginLastFmSignIn();
+    });
+    connect(finish, &QPushButton::clicked, this, [this] { scrobbler_->finishLastFmSignIn(); });
+    connect(scrobbler_, &Scrobbler::lastFmAwaitingApproval, finish, [finish] { finish->setEnabled(true); });
+    connect(scrobbler_, &Scrobbler::lastFmConnected, this, [this, finish](const QString &session) {
+        lfmSession_->setText(session);
+        finish->setEnabled(false);
+    });
+
     auto *buttons = new QHBoxLayout;
     auto *testBtn = new QPushButton(tr("Test connection"), this);
     connect(testBtn, &QPushButton::clicked, this, [this] {
@@ -70,8 +91,11 @@ ScrobbleDialog::ScrobbleDialog(Scrobbler *scrobbler, QWidget *parent)
     connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
     connect(save, &QPushButton::clicked, this, [this] {
         saveFields();
-        accept();
+        if (isWindow()) accept();
+        else status_->setText(tr("Saved"));
     });
+    cancel->setVisible(!embedded);
+    for (QPushButton *b : {testBtn, signIn, finish, cancel}) b->setAutoDefault(false);
     buttons->addWidget(cancel);
     buttons->addWidget(save);
     outer->addLayout(buttons);

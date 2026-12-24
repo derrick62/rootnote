@@ -3,6 +3,7 @@
 
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -310,6 +311,68 @@ void Scrobbler::testConnection()
         return;
     }
     emit statusMessage(tr("Enter a ListenBrainz token or Last.fm credentials first"));
+}
+
+namespace {
+
+QUrl lastFmUrl(QMap<QString, QString> params, const QString &secret)
+{
+    params.insert(QStringLiteral("api_sig"), Scrobbler::signLastFmParams(params, secret));
+    params.insert(QStringLiteral("format"), QStringLiteral("json"));
+    QUrlQuery query;
+    for (auto it = params.constBegin(); it != params.constEnd(); ++it) query.addQueryItem(it.key(), it.value());
+    QUrl url(QStringLiteral("https://ws.audioscrobbler.com/2.0/"));
+    url.setQuery(query);
+    return url;
+}
+
+} // namespace
+
+void Scrobbler::beginLastFmSignIn()
+{
+    if (lfmApiKey_.isEmpty() || lfmApiSecret_.isEmpty()) {
+        emit statusMessage(tr("Enter your Last.fm API key and secret first"));
+        return;
+    }
+    QNetworkReply *reply = net_->get(QNetworkRequest(lastFmUrl(
+        {{QStringLiteral("method"), QStringLiteral("auth.getToken")}, {QStringLiteral("api_key"), lfmApiKey_}}, lfmApiSecret_)));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        lfmToken_ = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("token")).toString();
+        if (lfmToken_.isEmpty()) {
+            emit statusMessage(tr("Last.fm did not accept the API key, or it is unreachable"));
+            return;
+        }
+        QUrl page(QStringLiteral("https://www.last.fm/api/auth/"));
+        QUrlQuery query;
+        query.addQueryItem(QStringLiteral("api_key"), lfmApiKey_);
+        query.addQueryItem(QStringLiteral("token"), lfmToken_);
+        page.setQuery(query);
+        QDesktopServices::openUrl(page);
+        emit statusMessage(tr("Allow access in your browser, then press Finish connecting"));
+        emit lastFmAwaitingApproval();
+    });
+}
+
+void Scrobbler::finishLastFmSignIn()
+{
+    if (lfmToken_.isEmpty()) return;
+    QNetworkReply *reply = net_->get(QNetworkRequest(lastFmUrl(
+        {{QStringLiteral("method"), QStringLiteral("auth.getSession")}, {QStringLiteral("api_key"), lfmApiKey_},
+         {QStringLiteral("token"), lfmToken_}}, lfmApiSecret_)));
+    connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        reply->deleteLater();
+        const QString session = QJsonDocument::fromJson(reply->readAll()).object()
+                                    .value(QStringLiteral("session")).toObject().value(QStringLiteral("key")).toString();
+        if (session.isEmpty()) {
+            emit statusMessage(tr("Not approved yet. Allow access in your browser, then try again"));
+            return;
+        }
+        setLastFmCredentials(lfmApiKey_, lfmApiSecret_, session);
+        lfmToken_.clear();
+        emit lastFmConnected(session);
+        emit statusMessage(tr("Last.fm connected"));
+    });
 }
 
 } // namespace Rootnote

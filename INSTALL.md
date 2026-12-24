@@ -2,16 +2,29 @@
 
 ## Current status
 
-Rootnote is currently a source-built development release. A polished Debian package is planned; the desktop entry and scalable icon are already included.
+Rootnote `0.2.0` is available as an `amd64` Debian package (`dist/rootnote_0.2.0_amd64.deb`) or built from source. The desktop entry and scalable icon are included.
 
-## Dependencies
+## Install Debian package (`amd64`)
+
+```bash
+sudo apt install ./rootnote_0.2.0_amd64.deb
+```
+
+## Build dependencies
 
 On Debian, Ubuntu, Linux Mint, or Kali:
 
 ```bash
 sudo apt update
 sudo apt install build-essential cmake qt6-base-dev qt6-multimedia-dev \
-  libqt6sql6-sqlite libtag1-dev pkg-config
+  libqt6sql6-sqlite libtag1-dev libgstreamer1.0-dev gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good pkg-config
+```
+
+Optional runtime tool for audio conversion:
+
+```bash
+sudo apt install ffmpeg
 ```
 
 ## Build

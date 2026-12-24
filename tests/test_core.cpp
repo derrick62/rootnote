@@ -428,6 +428,23 @@ private slots:
         const LyricsData loaded = loadLyricsForTrack(wav);
         QVERIFY(loaded.synced);
         QCOMPARE(loaded.lines.size(), 4);
+
+        // LRCLIB JSON response parsing (synced preferred over plain) + saveLyricsForTrack
+        bool synced = false;
+        const QByteArray lrclibObj = R"({"syncedLyrics":"[00:01.00]Hello\n[00:03.00]World","plainLyrics":"Hello\nWorld"})";
+        const QString parsed = parseLrclibResponse(lrclibObj, synced);
+        QVERIFY(synced);
+        QVERIFY(parsed.contains("[00:01.00]Hello"));
+
+        const QString wav2 = dir.filePath("fetched.wav");
+        writeWav(wav2, 1);
+        QString err;
+        const QString savedPath = saveLyricsForTrack(wav2, parsed, synced, &err);
+        QVERIFY2(!savedPath.isEmpty(), qPrintable(err));
+        QVERIFY(savedPath.endsWith(".lrc"));
+        const LyricsData reloaded = loadLyricsForTrack(wav2);
+        QVERIFY(reloaded.synced);
+        QCOMPARE(reloaded.lines.size(), 2);
     }
 
     void audioConversionWithFfmpeg()

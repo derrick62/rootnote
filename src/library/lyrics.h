@@ -21,5 +21,7 @@ struct LyricsData {
 LyricsData parseLrc(const QString &content);
 int activeLyricLine(const LyricsData &data, qint64 positionMs);
 LyricsData loadLyricsForTrack(const QString &audioPath);
+QString saveLyricsForTrack(const QString &audioPath, const QString &content, bool synced, QString *error = nullptr);
+QString parseLrclibResponse(const QByteArray &json, bool &isSynced);
 
 } // namespace Rootnote

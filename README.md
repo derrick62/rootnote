@@ -4,18 +4,13 @@ Rootnote is a local-first, Linux-native music player for Debian-based systems. I
 
 ## Project status
 
-The current 0.1.4 implementation includes background scanning, watched music folders, scan progress, persistent playlists, queue playback, queue reordering, undo for playlist/queue edits, album and artist browsing, embedded artwork extraction, theme customization, compact-player collapse, MPRIS desktop controls, file-manager integration, and automated core tests.
+The current **0.2.0** implementation includes a dual-deck GStreamer 1.0 audio engine (with equal-power crossfade, gapless playback, ReplayGain, and a live 10-band equalizer), background folder scanning & watching, library sorting, smart playlists, `.m3u`/`.m3u8` import & export, TagLib metadata & cover-art editing, synchronized `.lrc`/embedded/LRCLIB lyrics with auto-scroll, customizable layouts & themed rounded window shell, asynchronous `ffmpeg` audio conversion, opt-in ListenBrainz/Last.fm scrobbling, MPRIS desktop controls, file-manager integration, and 17 automated core tests.
 
-## Planned capabilities
+## Future roadmap
 
-- Local audio playback through GStreamer
-- Artist, album, genre, folder, and search views
-- Multiple playlists and queue management
-- Tag and album-art reading through TagLib
-- ReplayGain, equalizer, crossfade, and gapless playback
-- Linux media-key and MPRIS integration
-- Customizable compact and library-focused layouts
-- Debian packages, with Flatpak support planned later
+- Formal open-source license selection and publication
+- Signed Debian / APT repository and broader architecture packages (beyond `amd64`)
+- Flatpak distribution
 
 ## Current experience
 
@@ -24,11 +19,12 @@ Rootnote opens compact and playlist-focused. The playlist can be collapsed so on
 ## Technology
 
 - C++17
-- Qt 6 Widgets
-- Qt Multimedia audio backend
+- Qt 6 Widgets & Network & D-Bus
+- GStreamer 1.0 dual-deck audio engine
 - TagLib
 - SQLite
 - CMake
+- `ffmpeg` (optional, for audio conversion)
 
 ## Build prerequisites
 
@@ -36,7 +32,14 @@ On Debian, Ubuntu, Linux Mint, or Kali, install the development toolchain:
 
 ```bash
 sudo apt install build-essential cmake qt6-base-dev qt6-multimedia-dev \
-  libqt6sql6-sqlite libtag1-dev pkg-config
+  libqt6sql6-sqlite libtag1-dev libgstreamer1.0-dev gstreamer1.0-plugins-base \
+  gstreamer1.0-plugins-good pkg-config
+```
+
+Optional runtime tool for **Convert…**:
+
+```bash
+sudo apt install ffmpeg
 ```
 
 Then configure and build:

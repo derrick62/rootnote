@@ -10,6 +10,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLocale>
 #include <QSqlDatabase>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -544,7 +545,9 @@ bool MusicLibrary::setPlaylistTracks(int playlistId, const QVector<int> &trackId
 void sortTracks(QVector<Track> &tracks, SortField field, bool ascending)
 {
     if (field == SortField::Default) return;
-    QCollator collator;
+    // The bare "C" locale cannot order numbers naturally.
+    QCollator collator(QLocale::system().language() == QLocale::C
+                           ? QLocale(QLocale::English, QLocale::UnitedStates) : QLocale());
     collator.setNumericMode(true);
     collator.setCaseSensitivity(Qt::CaseInsensitive);
 

@@ -6,19 +6,19 @@ Rootnote is a local music player for Linux. It plays files stored on your comput
 
 ## Install and launch
 
-The project is currently distributed from source. Build instructions are in [INSTALL.md](../INSTALL.md). Once installed, launch **Rootnote Player** from your desktop application menu or run `rootnote` in a terminal.
+Install the `amd64` `.deb` release package or build from source as described in [INSTALL.md](../INSTALL.md). Once installed, launch **Rootnote Player** from your desktop application menu or run `rootnote` in a terminal.
 
 ## Compact player
 
-Rootnote opens in compact, playlist-first mode. You can:
+Rootnote opens in compact, playlist-first mode (`580×440` by default, bounded between `480×340` and `760×680` so it always stays compact). You can:
 
 - Play, pause, skip, seek, and change volume
 - Toggle shuffle and repeat
-- Drag audio files or folders into the player
+- Drag audio files, folders, or `.m3u`/`.m3u8` playlists into the player
 - Collapse the playlist with the playlist button or `Ctrl+P`
-- Use `Ctrl+L` to switch to the expanded library workspace
+- Use `Ctrl+L` to switch to the expanded library workspace (`1100×700` by default, minimum `880×560`, resizable/maximizable)
 
-Compact mode shows only the temporary **Now playing** session. Saved playlist tabs are intentionally hidden until Library mode is opened.
+Compact mode shows only the temporary **Now playing** session. Saved playlists and smart playlists live in Library mode.
 
 ## Add music
 
@@ -68,9 +68,31 @@ Rootnote watches configured music folders and schedules a rescan after changes s
 
 Artist and album cards provide a browsing layer above the track table. Album tracks use track-number metadata when available, and artist/album views remain linked to the same shared playback context.
 
+## Audio quality, equalizer, and playback
+
+- **Equalizer (`Ctrl+E`):** Live 10-band graphic equalizer (`31 Hz`–`16 kHz`) with preamp, bypass toggle, 8 built-in presets, and custom presets.
+- **Crossfade:** Smooth equal-power transitions (`Off`, `2 s`, `4 s`, `6 s`, `8 s`) on automatic track changes.
+- **Gapless playback:** Seamless transitions between consecutive tracks when Crossfade is off.
+- **ReplayGain:** `Off`, `Track`, or `Album` loudness normalization with peak-clipping prevention.
+
+## Sorting, smart playlists, tags, and conversion
+
+- **Sorting:** Library views provide a **Sort** control (`Default`, `Title`, `Artist`, `Album`, `Year`, `Duration`, `Added`) with ascending/descending toggle without interrupting playback or changing manual playlist order.
+- **Playlist import & export:** Import `.m3u`/`.m3u8` via Menu or drag-and-drop; right-click any playlist to rename, export to `.m3u8`, or delete.
+- **Smart playlists:** Create rule-based dynamic playlists (`AND`/`OR` rules, sort, limit) from the Library sidebar (`+ Smart playlist`).
+- **Tag editing:** Right-click one or more tracks and choose **Edit tags…** to edit metadata and embedded cover art (single or batch `<Mixed>` mode).
+- **Audio conversion:** Right-click tracks and choose **Convert…** to convert to `MP3`, `FLAC`, `Opus`, `Ogg Vorbis`, `M4A`, or `WAV` via `ffmpeg`.
+
+## Lyrics, layouts, and scrobbling
+
+- **Lyrics (`Ctrl+Y`):** Opens the lyrics drawer. Loads sidecar `.lrc`/`.txt` files or embedded tags, highlights synced lines with toggleable **Auto** scrolling and click-to-seek, and includes an on-demand **Fetch** button (via LRCLIB) that saves lyrics locally for offline playback.
+- **Layouts & Settings (`Ctrl+,`):** Choose between **Classic**, **Compact Dense**, **Spacious**, and **Mini Player** layouts, color themes, playback preferences, and the floating **Track preview** banner (`When unfocused`, `Always`, or `Off` — hovers to pause auto-hide and reveal quick Prev/Play-Pause/Next controls, click to focus Rootnote).
+- **Scrobbling:** Strictly opt-in (`Off` by default) for ListenBrainz and Last.fm, with an offline SQLite retry queue.
+
 ## Troubleshooting
 
-- If a file does not play, check that its codec is supported by the installed Qt multimedia backend.
+- If a file does not play, check that its codec is supported by the installed GStreamer plugins (`gstreamer1.0-plugins-good` / `libav`).
+- If audio conversion is unavailable, install `ffmpeg` (`sudo apt install ffmpeg`).
 - If artwork is missing, check that the file contains embedded artwork or that a supported cover image is beside it.
-- If the library looks stale, use Refresh or rescan the folder.
+- If the library looks stale, use **Rescan library** from the menu or Settings.
 - If Rootnote is already open, opening another audio file forwards it to the existing window.

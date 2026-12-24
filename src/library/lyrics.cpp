@@ -1,9 +1,14 @@
 #include "library/lyrics.h"
 
+#include <QCryptographicHash>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QRegularExpression>
+#include <QStandardPaths>
 #include <QTextStream>
 
 #include <algorithm>
@@ -26,6 +31,14 @@ QString readUtf8File(const QString &path)
     QString s = in.readAll();
     if (s.startsWith(QChar(0xFEFF))) s.remove(0, 1);
     return s;
+}
+
+QString cachedLyricsBase(const QString &audioPath)
+{
+    const QString hash = QString::fromLatin1(
+        QCryptographicHash::hash(audioPath.toUtf8(), QCryptographicHash::Sha1).toHex());
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+           + QStringLiteral("/lyrics/") + hash;
 }
 
 } // namespace
@@ -105,6 +118,20 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
             return d;
         }
     }
+    // 2b. Cached lyrics in app-data (used when music folder is read-only)
+    const QString cacheBase = cachedLyricsBase(audioPath);
+    if (QFileInfo::exists(cacheBase + QStringLiteral(".lrc"))) {
+        const LyricsData d = parseLrc(readUtf8File(cacheBase + QStringLiteral(".lrc")));
+        if (!d.isEmpty()) return d;
+    }
+    if (QFileInfo::exists(cacheBase + QStringLiteral(".txt"))) {
+        const QString txt = readUtf8File(cacheBase + QStringLiteral(".txt")).trimmed();
+        if (!txt.isEmpty()) {
+            LyricsData d;
+            d.plainText = txt;
+            return d;
+        }
+    }
     // 3. Embedded lyrics via TagLib
     const QByteArray encoded = QFile::encodeName(audioPath);
     const QString suffix = fi.suffix().toLower();
@@ -138,6 +165,72 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
                 const QString text = QString::fromStdString(props[key].toString().to8Bit(true)).trimmed();
                 if (!text.isEmpty()) return parseLrc(text);
             }
+        }
+    }
+    return {};
+}
+
+QString saveLyricsForTrack(const QString &audioPath, const QString &content, bool synced, QString *error)
+{
+    if (audioPath.isEmpty() || content.trimmed().isEmpty()) {
+        if (error) *error = QStringLiteral("No lyrics content to save");
+        return {};
+    }
+    const QString ext = synced ? QStringLiteral(".lrc") : QStringLiteral(".txt");
+    const QFileInfo fi(audioPath);
+    const QString sidecar = fi.absoluteDir().filePath(fi.completeBaseName() + ext);
+
+    auto writeText = [&](const QString &dest) {
+        QDir().mkpath(QFileInfo(dest).absolutePath());
+        QFile f(dest);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) return false;
+        QTextStream out(&f);
+        out.setEncoding(QStringConverter::Utf8);
+        out << content.trimmed() << '\n';
+        return true;
+    };
+
+    if (writeText(sidecar)) return sidecar;
+    const QString fallback = cachedLyricsBase(audioPath) + ext;
+    if (writeText(fallback)) return fallback;
+    if (error) *error = QStringLiteral("Could not save lyrics file");
+    return {};
+}
+
+QString parseLrclibResponse(const QByteArray &json, bool &isSynced)
+{
+    isSynced = false;
+    const QJsonDocument doc = QJsonDocument::fromJson(json);
+    auto extractFromObj = [&](const QJsonObject &obj) -> QString {
+        const QString synced = obj.value(QStringLiteral("syncedLyrics")).toString().trimmed();
+        if (!synced.isEmpty()) {
+            isSynced = true;
+            return synced;
+        }
+        const QString plain = obj.value(QStringLiteral("plainLyrics")).toString().trimmed();
+        if (!plain.isEmpty()) {
+            isSynced = false;
+            return plain;
+        }
+        return {};
+    };
+    if (doc.isObject()) return extractFromObj(doc.object());
+    if (doc.isArray()) {
+        // Prefer the first entry with synced lyrics, otherwise first with plain lyrics.
+        QString plainFallback;
+        for (const QJsonValue &v : doc.array()) {
+            const QJsonObject o = v.toObject();
+            const QString synced = o.value(QStringLiteral("syncedLyrics")).toString().trimmed();
+            if (!synced.isEmpty()) {
+                isSynced = true;
+                return synced;
+            }
+            if (plainFallback.isEmpty())
+                plainFallback = o.value(QStringLiteral("plainLyrics")).toString().trimmed();
+        }
+        if (!plainFallback.isEmpty()) {
+            isSynced = false;
+            return plainFallback;
         }
     }
     return {};

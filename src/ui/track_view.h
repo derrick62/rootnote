@@ -24,7 +24,7 @@ QVector<int> draggedIds(const QMimeData *mime);
 class TrackModel final : public QAbstractListModel {
     Q_OBJECT
 public:
-    enum Roles { TitleRole = Qt::UserRole, ArtistRole, DurationRole, PlayingRole, MissingRole, FavoriteRole, NumberRole };
+    enum Roles { TitleRole = Qt::UserRole, ArtistRole, DurationRole, PlayingRole, MissingRole, FavoriteRole, NumberRole, AlbumRole, YearRole };
     void setNumbered(bool on) { numbered_ = on; }
 
     using QAbstractListModel::QAbstractListModel;
@@ -52,6 +52,7 @@ public:
     void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override;
     QSize sizeHint(const QStyleOptionViewItem &, const QModelIndex &) const override { return {200, dense ? 30 : 48}; }
     bool dense = false;
+    bool columns = false; // library mode: album and year when there is room
 };
 
 class TrackView final : public QListView {

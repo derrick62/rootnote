@@ -109,6 +109,42 @@ Beta testers should focus on:
 
 Please include distribution, desktop environment, audio format, reproduction steps, and relevant terminal output when reporting an issue.
 
+## Rootnote 0.2.0 Beta
+
+Rootnote 0.2.0 is a major milestone release upgrading the audio playback engine, adding power-user library tools, and introducing a unified themed rounded window shell.
+
+### Audio & playback engine
+
+- Upgraded playback to a dual-deck GStreamer 1.0 audio pipeline (`audioconvert`, `audioresample`, `equalizer-10bands`, `volume`, `pulsesink`).
+- Added **Crossfade** (`Off`, `2 s`, `4 s`, `6 s`, `8 s`) with an equal-power curve, short-track guard, and live volume/pause/seek handling.
+- Added **Gapless playback** for seamless album and continuous-mix transitions.
+- Added **ReplayGain** (`Off`, `Track`, `Album`) with TagLib tag extraction (`REPLAYGAIN_*` and Opus `R128_*`), SQLite migration, Album-to-Track fallback, and peak-clipping prevention.
+- Added a real-time **10-Band Equalizer** (`Ctrl+E`) with preamp, bypass toggle, 8 built-in presets, and custom preset saving/deletion.
+- Fixed the Bluetooth disconnect crash on Linux and ensured new tracks explicitly route to the active default audio sink (e.g., connected Bluetooth devices) instead of falling back to built-in speakers.
+
+### Library & playlists
+
+- Added **Library sorting** (`Default`, `Title`, `Artist`, `Album`, `Year`, `Duration`, `Added`) with ascending/descending toggle while preserving manual playlist order and active playback.
+- Added **Playlist import & export** for `.m3u` and `.m3u8` files (including drag-and-drop import, relative/absolute/`file://` paths, and `#EXTINF` metadata).
+- Added **Tag & metadata editing** (single-track and multi-track batch editing with `<Mixed>` preservation and embedded cover art support).
+- Added **Smart playlists** with `AND`/`OR` rule matching, sorting, limits, and automatic live updates.
+- Fixed sidebar playlist **Rename** and **Delete playlist** actions.
+
+### Listening experience & interface
+
+- Added a **unified themed rounded app shell** with an integrated title bar, far-left Rootnote logo, subtle rounded corners, native dragging/resizing, and purpose-driven window size bounds (Compact Mode: default `580×440`, bounded `480×340`–`760×680`; Library Mode: default `1100×700`, minimum `880×560`, unbounded max).
+- Added a **customizable floating track preview banner** (AIMP-style, non-focus-stealing themed pill) with configurable trigger mode (`When unfocused` / `Always` / `Off`), screen position (`Top center`, `Top right`, `Top left`, `Bottom center`, `Bottom right`), visual style (`Standard`, `Compact`, `Minimal`), display duration (`2 s`–`10 s`), opacity (`75%`–`100%`), countdown accent bar, hover playback controls, and a live **Preview banner** button in **Settings → Appearance**.
+- Added a **Lyrics** drawer (`Ctrl+Y`) supporting synchronized `.lrc` sidecar files (auto-highlight, toggleable auto-scroll, click-to-seek), `.txt` files, embedded tags, and on-demand **Fetch & save** via LRCLIB.
+- Added **Customizable layouts** (`Classic`, `Compact Dense`, `Spacious`, `Mini Player`) and a dedicated **Settings** dialog.
+- Added asynchronous **Audio conversion** (`MP3`, `FLAC`, `Opus`, `Ogg Vorbis`, `M4A`, `WAV`) via `ffmpeg` with metadata preservation.
+- Added strictly opt-in **Scrobbling** for ListenBrainz and Last.fm with an offline SQLite retry queue.
+
+### Verification
+
+- Release build compiles cleanly on Debian/Kali `amd64`.
+- Automated core test suite passes (`17/17` tests in `ctest`).
+- Built Debian package: `dist/rootnote_0.2.0_amd64.deb`.
+
 ## Rootnote 0.1.6 Beta
 
 - Compact mode now keeps the temporary **Now playing** tab visible.

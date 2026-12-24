@@ -14,7 +14,15 @@ class ScrobbleDialog final : public QDialog {
     Q_OBJECT
 
 public:
-    explicit ScrobbleDialog(Scrobbler *scrobbler, QWidget *parent = nullptr);
+    explicit ScrobbleDialog(Scrobbler *scrobbler, QWidget *parent = nullptr, bool embedded = false);
+
+public:
+    // Inside Settings, Escape closes the whole window rather than blanking this page.
+    void reject() override
+    {
+        if (isWindow()) QDialog::reject();
+        else window()->close();
+    }
 
 private:
     void saveFields();

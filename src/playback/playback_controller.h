@@ -139,6 +139,7 @@ private:
     void destroyDeck(int deckIndex);
     void applyDeckVolume(int deckIndex);
     void applyDeckEq(int deckIndex);
+    void applyDeckDevice(int deckIndex);
     void stopDeck(int deckIndex);
     void loadOnDeck(int deckIndex, const Track &track, bool autoplay, qint64 seekPos = 0, double initialFade = 1.0);
     void cancelCrossfade(bool keepActivePlaying);

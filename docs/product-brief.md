@@ -25,9 +25,9 @@ Someone can install Rootnote, select a music directory, find an album quickly, s
 
 ## Current product scope
 
-The current product has moved beyond the initial MVP foundation. It supports compact and expanded presentation, persistent playlists, queue playback, favorites, library grouping, album browsing, embedded artwork, drag-and-drop import, file-manager launching, theme selection, custom accents, and core behavior tests.
+As of **0.2.0**, Rootnote has completed its Phase 1, Phase 2, and core Phase 3 goals: dual-deck GStreamer playback (crossfade, gapless, ReplayGain, 10-band equalizer), compact and expanded presentation with purpose-driven window bounds and a unified themed rounded shell, persistent & smart playlists, `.m3u`/`.m3u8` import/export, sorting, TagLib metadata & cover-art editing, synced `.lrc`/embedded/LRCLIB lyrics, `ffmpeg` audio conversion, opt-in ListenBrainz/Last.fm scrobbling, MPRIS desktop controls, and 17 automated core tests.
 
-Advanced tag editing, smart playlists, MPRIS, ReplayGain, equalizer processing, crossfade, and Flatpak distribution remain future work unless explicitly added in a later implementation version.
+Formal license publication, a signed APT repository, non-`amd64` builds, and Flatpak distribution remain future work.
 
 ## Product boundary
 

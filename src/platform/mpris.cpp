@@ -1,10 +1,15 @@
 #include "platform/mpris.h"
+#include "library/music_library.h"
 #include "playback/playback_controller.h"
 
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDBusObjectPath>
+#include <QDir>
+#include <QFile>
+#include <QImage>
+#include <QStandardPaths>
 #include <QUrl>
 #include <QVariantMap>
 #include <QWidget>
@@ -51,7 +56,7 @@ class Player final : public QDBusAbstractAdaptor {
     Q_PROPERTY(bool CanGoPrevious READ yes)
     Q_PROPERTY(bool CanPlay READ yes)
     Q_PROPERTY(bool CanPause READ yes)
-    Q_PROPERTY(bool CanSeek READ no)
+    Q_PROPERTY(bool CanSeek READ yes)
     Q_PROPERTY(bool CanControl READ yes)
 public:
     Player(QObject *parent, PlaybackController *p) : QDBusAbstractAdaptor(parent), p_(p) {}
@@ -68,12 +73,15 @@ public:
     {
         if (!p_->hasTrack()) return {};
         const auto &t = p_->current();
-        return {{QStringLiteral("mpris:trackid"), QVariant::fromValue(QDBusObjectPath(QStringLiteral("/rootnote/track/%1").arg(t.id)))},
+        QVariantMap data{{QStringLiteral("mpris:trackid"), QVariant::fromValue(QDBusObjectPath(QStringLiteral("/rootnote/track/%1").arg(t.id)))},
                 {QStringLiteral("mpris:length"), qlonglong(t.durationSeconds) * 1000000},
                 {QStringLiteral("xesam:title"), t.title},
                 {QStringLiteral("xesam:artist"), QStringList{t.artist}},
                 {QStringLiteral("xesam:album"), t.album},
                 {QStringLiteral("xesam:url"), QUrl::fromLocalFile(t.path).toString()}};
+        const QString art = artFile(t);
+        if (!art.isEmpty()) data.insert(QStringLiteral("mpris:artUrl"), QUrl::fromLocalFile(art).toString());
+        return data;
     }
 public slots:
     void Next() { p_->next(); }
@@ -82,8 +90,41 @@ public slots:
     void PlayPause() { p_->togglePlay(); }
     void Play() { if (!p_->isPlaying()) p_->togglePlay(); }
     void Stop() { p_->pause(); }
+    void Seek(qlonglong offset) { seekTo(p_->position() + offset / 1000); }
+    void SetPosition(const QDBusObjectPath &track, qlonglong position)
+    {
+        if (track.path() == QStringLiteral("/rootnote/track/%1").arg(p_->current().id)) seekTo(position / 1000);
+    }
+signals:
+    void Seeked(qlonglong Position);
 private:
+    void seekTo(qint64 ms)
+    {
+        if (!p_->hasTrack()) return;
+        const qint64 target = qBound<qint64>(0, ms, p_->duration());
+        p_->seek(target);
+        emit Seeked(target * 1000);
+    }
+    // Desktop widgets want the artwork as a file; it is written once per track.
+    QString artFile(const Track &t) const
+    {
+        if (t.id != artId_) {
+            artId_ = t.id;
+            artPath_.clear();
+            const QImage image = coverFor(t.path);
+            const QString dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+            const QString file = dir + QStringLiteral("/now-playing-%1.png").arg(t.id);
+            if (!image.isNull() && QDir().mkpath(dir)) {
+                for (const QString &old : QDir(dir).entryList({QStringLiteral("now-playing-*.png")}, QDir::Files))
+                    QFile::remove(dir + QLatin1Char('/') + old);
+                if (image.scaled(512, 512, Qt::KeepAspectRatio, Qt::SmoothTransformation).save(file)) artPath_ = file;
+            }
+        }
+        return artPath_;
+    }
     PlaybackController *p_;
+    mutable int artId_ = -1;
+    mutable QString artPath_;
 };
 
 } // namespace

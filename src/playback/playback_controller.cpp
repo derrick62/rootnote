@@ -108,6 +108,7 @@ void PlaybackController::initDeck(int deckIndex)
 
     d.aboutToFinishHandler = g_signal_connect(d.playbin, "about-to-finish",
                                               G_CALLBACK(&PlaybackController::onAboutToFinish), this);
+    applyDeckDevice(deckIndex);
     applyDeckEq(deckIndex);
     applyDeckVolume(deckIndex);
 }
@@ -150,6 +151,19 @@ void PlaybackController::applyDeckEq(int deckIndex)
     }
 }
 
+void PlaybackController::applyDeckDevice(int deckIndex)
+{
+    Deck &d = decks_[deckIndex];
+    if (!d.sink) return;
+    if (!g_object_class_find_property(G_OBJECT_GET_CLASS(d.sink), "device")) return;
+    const QAudioDevice preferred = QMediaDevices::defaultAudioOutput();
+    const QByteArray target = !preferred.isNull() ? preferred.id() : activeDeviceId_;
+    if (!target.isEmpty()) {
+        activeDeviceId_ = target;
+        g_object_set(d.sink, "device", target.constData(), nullptr);
+    }
+}
+
 void PlaybackController::stopDeck(int deckIndex)
 {
     Deck &d = decks_[deckIndex];
@@ -173,6 +187,7 @@ void PlaybackController::loadOnDeck(int deckIndex, const Track &track, bool auto
     d.cachedDur = qint64(track.durationSeconds) * 1000;
     d.fadeFactor = initialFade;
     d.playing = autoplay;
+    applyDeckDevice(deckIndex);
     applyDeckEq(deckIndex);
     applyDeckVolume(deckIndex);
 
@@ -257,13 +272,13 @@ QVector<EqPreset> PlaybackController::builtInEqPresets()
 {
     return {
         {QStringLiteral("Flat"),        0.0, { 0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0,  0.0}},
-        {QStringLiteral("Bass Boost"), -2.0, { 6.0,  5.0,  3.5,  1.5,  0.0,  0.0,  0.0,  0.5,  1.0,  1.5}},
-        {QStringLiteral("Vocal"),      -1.0, {-2.0, -1.5, -0.5,  1.5,  3.5,  4.0,  3.0,  1.5,  0.0, -1.0}},
-        {QStringLiteral("Acoustic"),   -1.0, { 2.5,  2.0,  1.0,  0.5,  1.5,  1.5,  2.5,  3.0,  2.5,  1.5}},
-        {QStringLiteral("Electronic"), -2.0, { 4.5,  3.5,  1.0,  0.0, -1.5,  1.0,  1.5,  3.0,  4.0,  4.5}},
-        {QStringLiteral("Rock"),       -1.5, { 4.0,  3.0,  1.5, -0.5, -1.5,  0.5,  2.5,  3.5,  4.0,  3.5}},
-        {QStringLiteral("Classical"),  -1.0, { 3.0,  2.5,  1.5,  0.5,  0.0,  0.0,  0.5,  2.0,  3.0,  3.5}},
-        {QStringLiteral("Late Night"), -3.0, {-2.0, -1.0,  1.0,  2.0,  2.5,  2.0,  1.0,  0.0, -1.5, -2.5}},
+        {QStringLiteral("Bass Boost"), -6.0, { 6.0,  5.0,  3.5,  1.5,  0.0,  0.0,  0.0,  0.5,  1.0,  1.5}},
+        {QStringLiteral("Vocal"),      -4.0, {-2.0, -1.5, -0.5,  1.5,  3.5,  4.0,  3.0,  1.5,  0.0, -1.0}},
+        {QStringLiteral("Acoustic"),   -3.0, { 2.5,  2.0,  1.0,  0.5,  1.5,  1.5,  2.5,  3.0,  2.5,  1.5}},
+        {QStringLiteral("Electronic"), -4.5, { 4.5,  3.5,  1.0,  0.0, -1.5,  1.0,  1.5,  3.0,  4.0,  4.5}},
+        {QStringLiteral("Rock"),       -4.0, { 4.0,  3.0,  1.5, -0.5, -1.5,  0.5,  2.5,  3.5,  4.0,  3.5}},
+        {QStringLiteral("Classical"),  -3.5, { 3.0,  2.5,  1.5,  0.5,  0.0,  0.0,  0.5,  2.0,  3.0,  3.5}},
+        {QStringLiteral("Late Night"), -2.5, {-2.0, -1.0,  1.0,  2.0,  2.5,  2.0,  1.0,  0.0, -1.5, -2.5}},
     };
 }
 
@@ -540,7 +555,12 @@ void PlaybackController::applyOutputChange()
 
     if (lost) {
         pause();
+        applyDeckDevice(0);
+        applyDeckDevice(1);
         emit outputLost();
+    } else if (!preferred.isNull()) {
+        applyDeckDevice(0);
+        applyDeckDevice(1);
     }
 }
 
