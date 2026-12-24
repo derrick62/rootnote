@@ -35,7 +35,9 @@
 #include <QMimeData>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QScreen>
 #include <QInputDialog>
 #include <QItemSelectionModel>
 #include <QLabel>
@@ -120,6 +122,22 @@ inline QVector<int> idsOf(const QVector<Track> &tracks)
     QVector<int> ids;
     for (const Track &t : tracks) ids << t.id;
     return ids;
+}
+
+inline QRect clampRectToScreen(QRect r, const QWidget *ref = nullptr)
+{
+    QScreen *scr = QGuiApplication::screenAt(r.center());
+    if (!scr && ref && ref->screen()) scr = ref->screen();
+    if (!scr) scr = QGuiApplication::primaryScreen();
+    if (!scr) return r;
+    const QRect area = scr->availableGeometry();
+    r.setWidth(qMin(r.width(), area.width()));
+    r.setHeight(qMin(r.height(), area.height()));
+    if (r.right() > area.right()) r.moveRight(area.right());
+    if (r.bottom() > area.bottom()) r.moveBottom(area.bottom());
+    if (r.left() < area.left()) r.moveLeft(area.left());
+    if (r.top() < area.top()) r.moveTop(area.top());
+    return r;
 }
 
 inline QString groupOf(const Track &t, int source)

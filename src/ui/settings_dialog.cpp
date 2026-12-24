@@ -71,7 +71,21 @@ SettingsDialog::SettingsDialog(PlaybackController *playback, Scrobbler *scrobble
 
     connect(nav_, &QListWidget::currentRowChanged, pages_, &QStackedWidget::setCurrentIndex);
     nav_->setCurrentRow(Playback);
+    const QByteArray savedGeom = QSettings().value(QStringLiteral("window/settings-geometry")).toByteArray();
+    if (!savedGeom.isEmpty()) restoreGeometry(savedGeom);
     refreshTheme();
+}
+
+void SettingsDialog::hideEvent(QHideEvent *event)
+{
+    QSettings().setValue(QStringLiteral("window/settings-geometry"), saveGeometry());
+    QDialog::hideEvent(event);
+}
+
+void SettingsDialog::closeEvent(QCloseEvent *event)
+{
+    QSettings().setValue(QStringLiteral("window/settings-geometry"), saveGeometry());
+    QDialog::closeEvent(event);
 }
 
 void SettingsDialog::showPage(Page wanted)

@@ -36,6 +36,10 @@ public:
     void showPage(Page page);
     void refreshTheme();
 
+protected:
+    void hideEvent(QHideEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
+
 private:
     QWidget *playbackPage();
     QWidget *appearancePage();

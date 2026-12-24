@@ -158,6 +158,11 @@ private:
     bool collapsed_ = false;
     QSize compactSize_{580, 440};
     QSize librarySize_{1100, 700};
+    QPoint compactPos_;
+    QPoint libraryPos_;
+    bool hasCompactPos_ = false;
+    bool hasLibraryPos_ = false;
+    bool libraryMaximized_ = false;
     QString openAlbum_;                   // empty while the cover grid shows
     QListWidget *albums_ = nullptr;
     QWidget *viewBar_ = nullptr;

@@ -276,15 +276,32 @@ void MainWindow::setExpanded(bool expanded)
     setCollapsed(false);
     if (expanded) {
         compactSize_ = size().boundedTo(QSize(760, 680)).expandedTo(QSize(480, 340));
-    } else if (!isMaximized() && !isFullScreen()) {
-        librarySize_ = size().expandedTo(QSize(880, 560));
+        compactPos_ = pos();
+        hasCompactPos_ = true;
+    } else {
+        libraryMaximized_ = isMaximized();
+        if (!isMaximized() && !isFullScreen()) {
+            librarySize_ = size().expandedTo(QSize(880, 560));
+            libraryPos_ = pos();
+            hasLibraryPos_ = true;
+        }
     }
     expanded_ = expanded;
     sidebar_->setVisible(expanded);
     mode_->setChecked(expanded);
     applyWindowBounds();
     if (expanded) {
-        resize(librarySize_.expandedTo(QSize(880, 560)));
+        const QSize targetSize = librarySize_.expandedTo(QSize(880, 560));
+        QRect target(QPoint(0, 0), targetSize);
+        if (hasLibraryPos_) {
+            target.moveTopLeft(libraryPos_);
+        } else {
+            // First time opening Library mode: expand smoothly around the Compact center.
+            target.moveCenter(frameGeometry().center());
+        }
+        target = clampRectToScreen(target, this);
+        setGeometry(target);
+        if (libraryMaximized_) showMaximized();
     } else {
         // Compact mode is intentionally Now playing only. Saved playlists
         // remain available as soon as Library mode is reopened.
@@ -294,7 +311,12 @@ void MainWindow::setExpanded(bool expanded)
         search_->hide();
         groups_->hide();
         openAlbum_.clear();
-        resize(compactSize_);
+        const QSize targetSize = compactSize_.boundedTo(QSize(760, 680)).expandedTo(QSize(480, 340));
+        QRect target(QPoint(0, 0), targetSize);
+        if (hasCompactPos_) target.moveTopLeft(compactPos_);
+        else target.moveCenter(frameGeometry().center());
+        target = clampRectToScreen(target, this);
+        setGeometry(target);
     }
     updateShellChrome();
     refreshTracks();

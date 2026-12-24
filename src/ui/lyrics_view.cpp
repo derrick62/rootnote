@@ -298,6 +298,21 @@ void LyricsView::presentNear(QWidget *anchorWindow)
             move(x, y);
         }
         positionedOnce_ = true;
+    } else if (positionedOnce_ && !isMaximized()) {
+        // Ensure restored geometry stays visible even if an external monitor was unplugged.
+        QScreen *scr = QGuiApplication::screenAt(frameGeometry().center());
+        if (!scr) scr = anchorWindow && anchorWindow->screen() ? anchorWindow->screen() : QGuiApplication::primaryScreen();
+        if (scr) {
+            const QRect area = scr->availableGeometry();
+            QRect r = geometry();
+            r.setWidth(qMin(r.width(), area.width()));
+            r.setHeight(qMin(r.height(), area.height()));
+            if (r.right() > area.right()) r.moveRight(area.right());
+            if (r.bottom() > area.bottom()) r.moveBottom(area.bottom());
+            if (r.left() < area.left()) r.moveLeft(area.left());
+            if (r.top() < area.top()) r.moveTop(area.top());
+            setGeometry(r);
+        }
     }
     show();
     raise();

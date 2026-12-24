@@ -248,7 +248,21 @@ EqualizerDialog::EqualizerDialog(PlaybackController *playback, QWidget *parent)
 
     populatePresets(QSettings().value(QStringLiteral("eq/preset"), QStringLiteral("Flat")).toString());
     syncControlsFromController();
+    const QByteArray savedGeom = QSettings().value(QStringLiteral("window/eq-geometry")).toByteArray();
+    if (!savedGeom.isEmpty()) restoreGeometry(savedGeom);
     refreshTheme();
+}
+
+void EqualizerDialog::hideEvent(QHideEvent *event)
+{
+    QSettings().setValue(QStringLiteral("window/eq-geometry"), saveGeometry());
+    QDialog::hideEvent(event);
+}
+
+void EqualizerDialog::closeEvent(QCloseEvent *event)
+{
+    QSettings().setValue(QStringLiteral("window/eq-geometry"), saveGeometry());
+    QDialog::closeEvent(event);
 }
 
 void EqualizerDialog::refreshTheme()

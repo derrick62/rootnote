@@ -80,7 +80,6 @@ void MainWindow::goBack()
 void MainWindow::restoreSession()
 {
     QSettings s;
-    restoreGeometry(s.value(QStringLiteral("window/geometry")).toByteArray());
     reloadTabs(s.value(QStringLiteral("window/playlist"), -1).toInt());
     if (s.value(QStringLiteral("window/expanded"), false).toBool()) {
         expanded_ = true;
@@ -91,10 +90,34 @@ void MainWindow::restoreSession()
                        .boundedTo(QSize(760, 680)).expandedTo(QSize(480, 340));
     librarySize_ = s.value(QStringLiteral("window/library-size"), QSize(1100, 700)).toSize()
                        .expandedTo(QSize(880, 560));
+    if (s.contains(QStringLiteral("window/compact-pos"))) {
+        compactPos_ = s.value(QStringLiteral("window/compact-pos")).toPoint();
+        hasCompactPos_ = true;
+    }
+    if (s.contains(QStringLiteral("window/library-pos"))) {
+        libraryPos_ = s.value(QStringLiteral("window/library-pos")).toPoint();
+        hasLibraryPos_ = true;
+    }
+    libraryMaximized_ = s.value(QStringLiteral("window/library-maximized"), false).toBool();
     fullHeight_ = s.value(QStringLiteral("window/full-height"), 440).toInt();
+
     applyWindowBounds();
-    if (!expanded_) resize(compactSize_);
-    else if (!isMaximized()) resize(librarySize_);
+    if (!expanded_) {
+        QRect r(hasCompactPos_ ? compactPos_ : pos(), compactSize_);
+        if (!hasCompactPos_) {
+            if (QScreen *scr = QGuiApplication::primaryScreen())
+                r.moveCenter(scr->availableGeometry().center());
+        }
+        setGeometry(clampRectToScreen(r, this));
+    } else {
+        QRect r(hasLibraryPos_ ? libraryPos_ : pos(), librarySize_);
+        if (!hasLibraryPos_) {
+            if (QScreen *scr = QGuiApplication::primaryScreen())
+                r.moveCenter(scr->availableGeometry().center());
+        }
+        setGeometry(clampRectToScreen(r, this));
+        if (libraryMaximized_) showMaximized();
+    }
     updateShellChrome();
     if (s.value(QStringLiteral("window/collapsed"), false).toBool()) {
         setCollapsed(true);
@@ -139,12 +162,23 @@ void MainWindow::saveSession()
     QSettings s;
     s.setValue(QStringLiteral("window/geometry"), saveGeometry());
     s.setValue(QStringLiteral("window/expanded"), expanded_);
+    if (expanded_) libraryMaximized_ = isMaximized();
     if (!collapsed_ && !isMaximized() && !isFullScreen()) {
-        if (expanded_) librarySize_ = size().expandedTo(QSize(880, 560));
-        else compactSize_ = size().boundedTo(QSize(760, 680)).expandedTo(QSize(480, 340));
+        if (expanded_) {
+            librarySize_ = size().expandedTo(QSize(880, 560));
+            libraryPos_ = pos();
+            hasLibraryPos_ = true;
+        } else {
+            compactSize_ = size().boundedTo(QSize(760, 680)).expandedTo(QSize(480, 340));
+            compactPos_ = pos();
+            hasCompactPos_ = true;
+        }
     }
     s.setValue(QStringLiteral("window/compact-size"), compactSize_);
     s.setValue(QStringLiteral("window/library-size"), librarySize_);
+    if (hasCompactPos_) s.setValue(QStringLiteral("window/compact-pos"), compactPos_);
+    if (hasLibraryPos_) s.setValue(QStringLiteral("window/library-pos"), libraryPos_);
+    s.setValue(QStringLiteral("window/library-maximized"), libraryMaximized_);
     s.setValue(QStringLiteral("window/collapsed"), collapsed_);
     s.setValue(QStringLiteral("window/full-height"), collapsed_ ? fullHeight_ : height());
     s.setValue(QStringLiteral("window/playlist"), activePlaylist());

@@ -28,6 +28,10 @@ public:
     static void saveCustomPreset(const EqPreset &preset);
     static void deleteCustomPreset(const QString &name);
 
+protected:
+    void hideEvent(QHideEvent *event) override;
+    void closeEvent(QCloseEvent *event) override;
+
 private:
     void populatePresets(const QString &selectName = QString());
     void syncControlsFromController();
