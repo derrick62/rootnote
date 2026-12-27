@@ -2,9 +2,16 @@
 
 ## Current status
 
-Rootnote `0.2.0` is available as an `amd64` Debian package (`dist/rootnote_0.2.0_amd64.deb`) or built from source. The desktop entry and scalable icon are included.
+Rootnote `0.2.0` is available for **Linux (`amd64` `.deb`)** and **Windows (`x64` `.exe` installer and portable `.zip`)**, or built from source.
 
-## Install Debian package (`amd64`)
+## Install on Windows (x64)
+
+- **Installer:** download and run `rootnote_0.2.0_win64_setup.exe` from the GitHub Releases page (includes Start Menu shortcut and optional audio file associations).
+- **Portable:** download and unzip `rootnote_0.2.0_win64_portable.zip` and run `rootnote.exe`.
+
+> Note: unsigned beta installers may trigger a Windows SmartScreen prompt — choose **More info → Run anyway**.
+
+## Install on Linux (`amd64` `.deb`)
 
 ```bash
 sudo apt install ./rootnote_0.2.0_amd64.deb

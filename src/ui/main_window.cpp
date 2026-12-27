@@ -46,7 +46,9 @@ MainWindow::MainWindow(QWidget *parent)
     connect(library_, &MusicLibrary::scanProgress, this, [this](int done, int total) {
         status_->setText(tr("Scanning… %1 of %2").arg(done).arg(total));
     });
+#ifdef ROOTNOTE_HAS_MPRIS
     new Mpris(playback_, this);
+#endif
     setupTray();
     scrobbler_ = new Scrobbler(playback_, this);
     scrobbler_->openQueue();

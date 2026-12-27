@@ -87,7 +87,13 @@ void PlaybackController::initDeck(int deckIndex)
         d.sink = gst_element_factory_make("fakesink", nullptr);
         if (d.sink) g_object_set(d.sink, "sync", TRUE, nullptr);
     } else {
+#ifdef Q_OS_WIN
+        d.sink = gst_element_factory_make("wasapi2sink", nullptr);
+        if (!d.sink) d.sink = gst_element_factory_make("wasapisink", nullptr);
+        if (!d.sink) d.sink = gst_element_factory_make("directsoundsink", nullptr);
+#else
         d.sink = gst_element_factory_make("pulsesink", nullptr);
+#endif
         if (!d.sink) d.sink = gst_element_factory_make("autoaudiosink", nullptr);
         if (!d.sink) d.sink = gst_element_factory_make("fakesink", nullptr);
     }
@@ -153,6 +159,7 @@ void PlaybackController::applyDeckEq(int deckIndex)
 
 void PlaybackController::applyDeckDevice(int deckIndex)
 {
+#ifdef Q_OS_LINUX
     Deck &d = decks_[deckIndex];
     if (!d.sink) return;
     if (!g_object_class_find_property(G_OBJECT_GET_CLASS(d.sink), "device")) return;
@@ -162,6 +169,9 @@ void PlaybackController::applyDeckDevice(int deckIndex)
         activeDeviceId_ = target;
         g_object_set(d.sink, "device", target.constData(), nullptr);
     }
+#else
+    Q_UNUSED(deckIndex);
+#endif
 }
 
 void PlaybackController::stopDeck(int deckIndex)

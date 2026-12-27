@@ -22,6 +22,18 @@
 namespace Rootnote {
 namespace {
 
+struct TagLibPath {
+#ifdef Q_OS_WIN
+    std::wstring w;
+    explicit TagLibPath(const QString &p) : w(QDir::toNativeSeparators(p).toStdWString()) {}
+    operator TagLib::FileName() const { return TagLib::FileName(w.c_str()); }
+#else
+    QByteArray b;
+    explicit TagLibPath(const QString &p) : b(QFile::encodeName(p)) {}
+    operator TagLib::FileName() const { return b.constData(); }
+#endif
+};
+
 QString readUtf8File(const QString &path)
 {
     QFile f(path);
@@ -161,7 +173,7 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
     if (LyricsData d = loadFile(cacheBase + QStringLiteral(".txt"), QStringLiteral("Cached")); !d.isEmpty()) return d;
 
     // 3. Embedded lyrics via TagLib
-    const QByteArray encoded = QFile::encodeName(audioPath);
+    const TagLibPath tlPath(audioPath);
     const QString suffix = fi.suffix().toLower();
     auto fromEmbedded = [](const QString &text) -> LyricsData {
         LyricsData d = parseLrc(text);
@@ -170,7 +182,7 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
         return d;
     };
     if (suffix == QLatin1String("mp3")) {
-        TagLib::MPEG::File mp3(encoded.constData());
+        TagLib::MPEG::File mp3(tlPath);
         if (mp3.hasID3v2Tag()) {
             const auto frames = mp3.ID3v2Tag()->frameList("USLT");
             if (!frames.isEmpty()) {
@@ -181,7 +193,7 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
             }
         }
     } else if (suffix == QLatin1String("m4a") || suffix == QLatin1String("m4b") || suffix == QLatin1String("mp4")) {
-        TagLib::MP4::File mp4(encoded.constData());
+        TagLib::MP4::File mp4(tlPath);
         if (mp4.tag() && mp4.tag()->contains("\251lyr")) {
             const auto list = mp4.tag()->item("\251lyr").toStringList();
             if (!list.isEmpty()) {
@@ -191,7 +203,7 @@ LyricsData loadLyricsForTrack(const QString &audioPath)
         }
     }
 
-    TagLib::FileRef ref(encoded.constData());
+    TagLib::FileRef ref(tlPath);
     if (!ref.isNull() && ref.file()) {
         const TagLib::PropertyMap props = ref.file()->properties();
         for (const char *key : {"LYRICS", "UNSYNCEDLYRICS"}) {

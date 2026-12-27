@@ -3,7 +3,9 @@
 // Small helpers shared by the MainWindow source files. Not a public header.
 
 #include "ui/main_window.h"
+#ifdef ROOTNOTE_HAS_MPRIS
 #include "platform/mpris.h"
+#endif
 #include "platform/scrobbler.h"
 #include "ui/convert_dialog.h"
 #include "ui/equalizer_dialog.h"

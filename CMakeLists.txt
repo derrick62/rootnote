@@ -5,18 +5,27 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia Sql Network DBus Test)
+find_package(Qt6 REQUIRED COMPONENTS Widgets Multimedia Sql Network Test)
+if(UNIX AND NOT APPLE)
+    find_package(Qt6 REQUIRED COMPONENTS DBus)
+endif()
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(TAGLIB REQUIRED IMPORTED_TARGET taglib)
 pkg_check_modules(GSTREAMER REQUIRED IMPORTED_TARGET gstreamer-1.0)
+
+set(ROOTNOTE_PLATFORM_SOURCES
+    src/platform/scrobbler.cpp)
+if(UNIX AND NOT APPLE)
+    list(APPEND ROOTNOTE_PLATFORM_SOURCES
+        src/platform/mpris.h
+        src/platform/mpris.cpp)
+endif()
 
 add_library(rootnote_core STATIC
     src/library/lyrics.cpp
     src/library/music_library.cpp
     src/playback/playback_controller.cpp
-    src/platform/mpris.h
-    src/platform/mpris.cpp
-    src/platform/scrobbler.cpp
+    ${ROOTNOTE_PLATFORM_SOURCES}
     src/ui/convert_dialog.cpp
     src/ui/equalizer_dialog.cpp
     src/ui/lyrics_view.cpp
@@ -35,9 +44,17 @@ add_library(rootnote_core STATIC
     src/ui/main_window_actions.cpp)
 target_include_directories(rootnote_core PUBLIC src)
 target_compile_definitions(rootnote_core PRIVATE ROOTNOTE_VERSION="${PROJECT_VERSION}")
-target_link_libraries(rootnote_core PUBLIC Qt6::Widgets Qt6::Multimedia Qt6::Sql Qt6::Network Qt6::DBus PkgConfig::TAGLIB PkgConfig::GSTREAMER)
+target_link_libraries(rootnote_core PUBLIC Qt6::Widgets Qt6::Multimedia Qt6::Sql Qt6::Network PkgConfig::TAGLIB PkgConfig::GSTREAMER)
+if(UNIX AND NOT APPLE)
+    target_compile_definitions(rootnote_core PUBLIC ROOTNOTE_HAS_MPRIS)
+    target_link_libraries(rootnote_core PUBLIC Qt6::DBus)
+endif()
 
-add_executable(rootnote src/main.cpp)
+if(WIN32)
+    add_executable(rootnote WIN32 src/main.cpp packaging/windows/rootnote.rc)
+else()
+    add_executable(rootnote src/main.cpp)
+endif()
 target_link_libraries(rootnote PRIVATE rootnote_core)
 
 enable_testing()
@@ -48,5 +65,7 @@ set_tests_properties(core PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 include(GNUInstallDirs)
 install(TARGETS rootnote RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES packaging/rootnote.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES packaging/rootnote.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+if(UNIX AND NOT APPLE)
+    install(FILES packaging/rootnote.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+    install(FILES packaging/rootnote.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+endif()

@@ -1,4 +1,5 @@
 #include "ui/main_window.h"
+#include "ui/theme.h"
 
 #include <QApplication>
 #include <QDataStream>
@@ -12,17 +13,29 @@
 
 int main(int argc, char *argv[])
 {
+#ifdef Q_OS_LINUX
     // Qt 6.11's native PipeWire audio backend can segfault in libpipewire-module-protocol-native
     // when a Bluetooth sink disappears. Default to the PulseAudio backend (which works over
     // pipewire-pulse as well) unless the user explicitly chose another backend.
     if (!qEnvironmentVariableIsSet("QT_AUDIO_BACKEND"))
         qputenv("QT_AUDIO_BACKEND", "pulseaudio");
+#endif
 
     QApplication app(argc, argv);
     QApplication::setOrganizationName(QStringLiteral("Rootnote"));
     QApplication::setApplicationName(QStringLiteral("Rootnote"));
+#ifdef Q_OS_WIN
+    // Point GStreamer to the bundled plugins next to rootnote.exe when running a packaged Windows build.
+    const QString bundledGst = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("lib/gstreamer-1.0"));
+    if (QDir(bundledGst).exists() && !qEnvironmentVariableIsSet("GST_PLUGIN_PATH"))
+        qputenv("GST_PLUGIN_PATH", QDir::toNativeSeparators(bundledGst).toLocal8Bit());
+#endif
+#ifdef Q_OS_LINUX
     QApplication::setDesktopFileName(QStringLiteral("rootnote"));
-    app.setWindowIcon(QIcon::fromTheme(QStringLiteral("rootnote")));
+#endif
+    QIcon appIcon = QIcon::fromTheme(QStringLiteral("rootnote"));
+    if (appIcon.isNull()) appIcon = QIcon(Rootnote::Theme::appLogo(64));
+    app.setWindowIcon(appIcon);
 
     // Accept plain paths and file:// URLs; make them absolute before forwarding.
     QStringList paths;
@@ -32,7 +45,8 @@ int main(int argc, char *argv[])
     }
 
     // One window only: a second launch hands its files to the first.
-    const QString serverName = QStringLiteral("rootnote-") + qEnvironmentVariable("USER", QStringLiteral("user"));
+    const QString user = qEnvironmentVariable("USER", qEnvironmentVariable("USERNAME", QStringLiteral("user")));
+    const QString serverName = QStringLiteral("rootnote-") + user;
     QLockFile lock(QDir::tempPath() + QLatin1Char('/') + serverName + QStringLiteral(".lock"));
     lock.setStaleLockTime(0);
     const bool first = lock.tryLock(); // held until this process ends

@@ -82,6 +82,18 @@ Track readRow(const QSqlQuery &q)
 
 QString text(const TagLib::String &value) { return QString::fromStdString(value.to8Bit(true)).trimmed(); }
 
+struct TagLibPath {
+#ifdef Q_OS_WIN
+    std::wstring w;
+    explicit TagLibPath(const QString &p) : w(QDir::toNativeSeparators(p).toStdWString()) {}
+    operator TagLib::FileName() const { return TagLib::FileName(w.c_str()); }
+#else
+    QByteArray b;
+    explicit TagLibPath(const QString &p) : b(QFile::encodeName(p)) {}
+    operator TagLib::FileName() const { return b.constData(); }
+#endif
+};
+
 bool parseGainDb(const QString &raw, double &out)
 {
     QString s = raw.trimmed();
@@ -118,7 +130,8 @@ int storeTrack(QSqlDatabase &db, const QString &path, ScanResult &result)
     const int oldId = existed ? find.value(0).toInt() : -1;
     if (existed && find.value(1).toLongLong() == modified) return oldId; // unchanged
     find.finish();
-    TagLib::FileRef file(QFile::encodeName(path).constData());
+    const TagLibPath tlPath(path);
+    TagLib::FileRef file(tlPath);
     const TagLib::Tag *tag = file.isNull() ? nullptr : file.tag();
     QString title = tag ? text(tag->title()) : QString();
     QString artist = tag ? text(tag->artist()) : QString();
@@ -264,10 +277,10 @@ QImage coverFor(const QString &path)
     auto decode = [&image](const TagLib::ByteVector &data) {
         image.loadFromData(reinterpret_cast<const uchar *>(data.data()), int(data.size()));
     };
-    const QByteArray file = QFile::encodeName(path);
+    const TagLibPath tlPath(path);
     const QString suffix = QFileInfo(path).suffix().toLower();
     if (suffix == QStringLiteral("mp3")) {
-        TagLib::MPEG::File mp3(file.constData());
+        TagLib::MPEG::File mp3(tlPath);
         if (mp3.hasID3v2Tag()) {
             const auto frames = mp3.ID3v2Tag()->frameList("APIC");
             if (!frames.isEmpty())
@@ -275,11 +288,11 @@ QImage coverFor(const QString &path)
                     decode(picture->picture());
         }
     } else if (suffix == QStringLiteral("flac")) {
-        TagLib::FLAC::File flac(file.constData());
+        TagLib::FLAC::File flac(tlPath);
         const auto pictures = flac.pictureList();
         if (!pictures.isEmpty()) decode(pictures.front()->data());
     } else if (suffix == QStringLiteral("m4a") || suffix == QStringLiteral("m4b") || suffix == QStringLiteral("mp4") || suffix == QStringLiteral("m4v")) {
-        TagLib::MP4::File mp4(file.constData());
+        TagLib::MP4::File mp4(tlPath);
         if (mp4.tag() && mp4.tag()->contains("covr")) {
             const auto covers = mp4.tag()->item("covr").toCoverArtList();
             if (!covers.isEmpty()) decode(covers.front().data());
@@ -653,9 +666,9 @@ bool MusicLibrary::updateTrackTags(const QVector<int> &trackIds, const TagEdit &
     QSqlDatabase db = QSqlDatabase::database(connection_);
 
     for (const Track &t : targets) {
-        const QByteArray encoded = QFile::encodeName(t.path);
+        const TagLibPath tlPath(t.path);
         const QString suffix = QFileInfo(t.path).suffix().toLower();
-        TagLib::FileRef ref(encoded.constData());
+        TagLib::FileRef ref(tlPath);
         if (ref.isNull() || !ref.tag() || !ref.file()) {
             if (error) *error = tr("Cannot open %1 for tag editing").arg(QFileInfo(t.path).fileName());
             return false;
@@ -685,7 +698,7 @@ bool MusicLibrary::updateTrackTags(const QVector<int> &trackIds, const TagEdit &
             const TagLib::ByteVector bytes(edit.coverData.constData(), static_cast<unsigned int>(edit.coverData.size()));
             const QString mime = edit.coverMime.isEmpty() ? QStringLiteral("image/jpeg") : edit.coverMime;
             if (suffix == QStringLiteral("mp3")) {
-                TagLib::MPEG::File mp3(encoded.constData());
+                TagLib::MPEG::File mp3(tlPath);
                 if (auto *id3 = mp3.ID3v2Tag(true)) {
                     id3->removeFrames("APIC");
                     if (edit.setCover && !edit.coverData.isEmpty()) {
@@ -698,7 +711,7 @@ bool MusicLibrary::updateTrackTags(const QVector<int> &trackIds, const TagEdit &
                     mp3.save();
                 }
             } else if (suffix == QStringLiteral("flac")) {
-                TagLib::FLAC::File flac(encoded.constData());
+                TagLib::FLAC::File flac(tlPath);
                 flac.removePictures();
                 if (edit.setCover && !edit.coverData.isEmpty()) {
                     auto *pic = new TagLib::FLAC::Picture;
@@ -709,7 +722,7 @@ bool MusicLibrary::updateTrackTags(const QVector<int> &trackIds, const TagEdit &
                 }
                 flac.save();
             } else if (suffix == QStringLiteral("m4a") || suffix == QStringLiteral("m4b") || suffix == QStringLiteral("mp4")) {
-                TagLib::MP4::File mp4(encoded.constData());
+                TagLib::MP4::File mp4(tlPath);
                 if (mp4.tag()) {
                     if (edit.removeCover || edit.coverData.isEmpty()) {
                         mp4.tag()->removeItem("covr");
