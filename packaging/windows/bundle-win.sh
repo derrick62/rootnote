@@ -15,7 +15,12 @@ mkdir -p "$STAGE/lib/gstreamer-1.0" "$ROOT/dist"
 cp "$BUILD_DIR/rootnote.exe" "$STAGE/"
 
 # Deploy Qt 6 DLLs, platform plugins, SQLite driver, and TLS backends.
-windeployqt-qt6 --release --no-translations --no-opengl-sw --no-system-d3d-compiler \
+WINDEPLOYQT="$(command -v windeployqt-qt6 || command -v windeployqt6 || command -v windeployqt || true)"
+if [[ -z "$WINDEPLOYQT" ]]; then
+    echo "Error: windeployqt not found (install mingw-w64-ucrt-x86_64-qt6-tools)" >&2
+    exit 1
+fi
+"$WINDEPLOYQT" --release --no-translations --no-opengl-sw --no-system-d3d-compiler \
     --dir "$STAGE" "$STAGE/rootnote.exe"
 
 # Copy core GStreamer audio plugins needed by Rootnote's dual-deck pipeline.
