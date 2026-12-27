@@ -24,6 +24,7 @@ fi
     --dir "$STAGE" "$STAGE/rootnote.exe"
 
 # Copy core GStreamer audio plugins needed by Rootnote's dual-deck pipeline.
+shopt -s nullglob
 GST_SRC="$MSYS_PREFIX/lib/gstreamer-1.0"
 PLUGINS=(
     libgstcoreelements.dll
@@ -56,14 +57,21 @@ for p in "${PLUGINS[@]}"; do
     fi
 done
 
+# Remove unused SQL drivers (Rootnote only uses SQLite).
+rm -f "$STAGE"/sqldrivers/qsqlibase.dll "$STAGE"/sqldrivers/qsqlmysql.dll \
+      "$STAGE"/sqldrivers/qsqlodbc.dll "$STAGE"/sqldrivers/qsqlpsql.dll
+
 # Collect all transitive UCRT64 runtime DLLs for rootnote.exe and bundled GStreamer plugins.
 copy_deps() {
     local target="$1"
-    ldd "$target" 2>/dev/null | awk '{print $3}' | grep -i "^$MSYS_PREFIX/bin/" | sort -u | while read -r dll; do
+    local deps
+    deps="$(ldd "$target" 2>/dev/null | awk '{print $3}' | grep -i "^$MSYS_PREFIX/bin/" || true)"
+    while IFS= read -r dll; do
+        [[ -z "$dll" ]] && continue
         if [[ -f "$dll" && ! -f "$STAGE/$(basename "$dll")" ]]; then
             cp "$dll" "$STAGE/"
         fi
-    done
+    done <<< "$deps"
 }
 
 copy_deps "$STAGE/rootnote.exe"
