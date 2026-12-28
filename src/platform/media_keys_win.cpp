@@ -56,7 +56,7 @@ bool WinMediaKeys::nativeEventFilter(const QByteArray &eventType, void *message,
         if (msg && msg->message == WM_HOTKEY) {
             switch (int(msg->wParam)) {
             case kHotkeyPlayPause:
-                playback_->togglePlayPause();
+                playback_->togglePlay();
                 return true;
             case kHotkeyNext:
                 playback_->next();
