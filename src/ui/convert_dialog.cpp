@@ -3,6 +3,7 @@
 
 #include <QCheckBox>
 #include <QComboBox>
+#include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QFileDialog>
@@ -18,9 +19,18 @@
 
 namespace Rootnote {
 
+QString ConvertDialog::ffmpegPath()
+{
+#ifdef Q_OS_WIN
+    const QString bundled = QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("ffmpeg.exe"));
+    if (QFileInfo::exists(bundled)) return bundled;
+#endif
+    return QStandardPaths::findExecutable(QStringLiteral("ffmpeg"));
+}
+
 bool ConvertDialog::isFfmpegAvailable()
 {
-    return !QStandardPaths::findExecutable(QStringLiteral("ffmpeg")).isEmpty();
+    return !ffmpegPath().isEmpty();
 }
 
 QString ConvertDialog::extensionForFormat(const QString &format)
@@ -114,7 +124,11 @@ ConvertDialog::ConvertDialog(const QVector<Track> &tracks, QWidget *parent)
 
     status_ = new QLabel(isFfmpegAvailable()
                              ? tr("Ready to convert %1 track(s).").arg(tracks_.size())
+#ifdef Q_OS_WIN
+                             : tr("Audio converter engine (ffmpeg.exe) was not found."),
+#else
                              : tr("ffmpeg was not found. Install it with: sudo apt install ffmpeg"),
+#endif
                          this);
     status_->setObjectName(QStringLiteral("subtitle"));
     outer->addWidget(status_);
@@ -196,7 +210,7 @@ void ConvertDialog::startNext()
 
     activeOut_ = outPath;
     status_->setText(tr("Converting %1 of %2: %3…").arg(currentIdx_ + 1).arg(tracks_.size()).arg(t.title));
-    proc_->start(QStringLiteral("ffmpeg"), buildFfmpegArgs(t.path, outPath, fmt, quality_->currentText()));
+    proc_->start(ffmpegPath(), buildFfmpegArgs(t.path, outPath, fmt, quality_->currentText()));
 }
 
 void ConvertDialog::cancelConversion()

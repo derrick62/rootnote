@@ -19,6 +19,10 @@ if(UNIX AND NOT APPLE)
     list(APPEND ROOTNOTE_PLATFORM_SOURCES
         src/platform/mpris.h
         src/platform/mpris.cpp)
+elseif(WIN32)
+    list(APPEND ROOTNOTE_PLATFORM_SOURCES
+        src/platform/media_keys_win.h
+        src/platform/media_keys_win.cpp)
 endif()
 
 add_library(rootnote_core STATIC
@@ -48,6 +52,8 @@ target_link_libraries(rootnote_core PUBLIC Qt6::Widgets Qt6::Multimedia Qt6::Sql
 if(UNIX AND NOT APPLE)
     target_compile_definitions(rootnote_core PUBLIC ROOTNOTE_HAS_MPRIS)
     target_link_libraries(rootnote_core PUBLIC Qt6::DBus)
+elseif(WIN32)
+    target_compile_definitions(rootnote_core PUBLIC ROOTNOTE_HAS_WIN_MEDIA_KEYS)
 endif()
 
 if(WIN32)

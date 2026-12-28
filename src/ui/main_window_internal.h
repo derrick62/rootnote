@@ -6,6 +6,9 @@
 #ifdef ROOTNOTE_HAS_MPRIS
 #include "platform/mpris.h"
 #endif
+#ifdef ROOTNOTE_HAS_WIN_MEDIA_KEYS
+#include "platform/media_keys_win.h"
+#endif
 #include "platform/scrobbler.h"
 #include "ui/convert_dialog.h"
 #include "ui/equalizer_dialog.h"

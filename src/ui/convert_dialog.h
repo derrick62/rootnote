@@ -24,6 +24,7 @@ public:
     bool shouldImportConverted() const;
     QStringList convertedFiles() const { return converted_; }
 
+    static QString ffmpegPath();
     static bool isFfmpegAvailable();
     static QString extensionForFormat(const QString &format);
     static QStringList buildFfmpegArgs(const QString &input, const QString &output,

@@ -49,6 +49,9 @@ MainWindow::MainWindow(QWidget *parent)
 #ifdef ROOTNOTE_HAS_MPRIS
     new Mpris(playback_, this);
 #endif
+#ifdef ROOTNOTE_HAS_WIN_MEDIA_KEYS
+    new WinMediaKeys(playback_, this);
+#endif
     setupTray();
     scrobbler_ = new Scrobbler(playback_, this);
     scrobbler_->openQueue();

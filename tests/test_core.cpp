@@ -476,7 +476,7 @@ private slots:
         writeWav(src, 1);
 
         QProcess proc;
-        proc.start(QStringLiteral("ffmpeg"), ConvertDialog::buildFfmpegArgs(src, dst, QStringLiteral("FLAC"), QStringLiteral("320k")));
+        proc.start(ConvertDialog::ffmpegPath(), ConvertDialog::buildFfmpegArgs(src, dst, QStringLiteral("FLAC"), QStringLiteral("320k")));
         QVERIFY(proc.waitForFinished(10000));
         QCOMPARE(proc.exitCode(), 0);
         QVERIFY(QFileInfo::exists(dst));

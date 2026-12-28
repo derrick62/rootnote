@@ -13,6 +13,9 @@ rm -rf "$STAGE"
 mkdir -p "$STAGE/lib/gstreamer-1.0" "$ROOT/dist"
 
 cp "$BUILD_DIR/rootnote.exe" "$STAGE/"
+if [[ -f "$MSYS_PREFIX/bin/ffmpeg.exe" ]]; then
+    cp "$MSYS_PREFIX/bin/ffmpeg.exe" "$STAGE/"
+fi
 
 # Deploy Qt 6 DLLs, platform plugins, SQLite driver, and TLS backends.
 WINDEPLOYQT="$(command -v windeployqt-qt6 || command -v windeployqt6 || command -v windeployqt || true)"
@@ -75,6 +78,9 @@ copy_deps() {
 }
 
 copy_deps "$STAGE/rootnote.exe"
+if [[ -f "$STAGE/ffmpeg.exe" ]]; then
+    copy_deps "$STAGE/ffmpeg.exe"
+fi
 for dll in "$STAGE"/lib/gstreamer-1.0/*.dll; do
     copy_deps "$dll"
 done
