@@ -99,7 +99,7 @@ echo "Created $ZIP_PATH"
 # Build Inno Setup installer if iscc is installed (preinstalled on GitHub Actions windows-latest).
 ISCC="$(command -v iscc || echo "/c/Program Files (x86)/Inno Setup 6/ISCC.exe")"
 if [[ -x "$ISCC" ]]; then
-    "$ISCC" "/DAppVersion=$VERSION" "/DStageDir=$(cygpath -w "$STAGE")" "$(cygpath -w "$ROOT/packaging/windows/rootnote.iss")"
+    MSYS2_ARG_CONV_EXCL="*" "$ISCC" "/DAppVersion=$VERSION" "/DStageDir=$(cygpath -w "$STAGE")" "$(cygpath -w "$ROOT/packaging/windows/rootnote.iss")"
     echo "Created $ROOT/dist/rootnote_${VERSION}_win64_setup.exe"
 else
     echo "Inno Setup (iscc) not found; skipping .exe installer."
