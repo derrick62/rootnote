@@ -112,6 +112,7 @@ public:
     int createSmartPlaylist(const SmartPlaylist &sp);
     bool updateSmartPlaylist(const SmartPlaylist &sp);
     void deleteSmartPlaylist(int id);
+    static bool isVideoContainer(const QString &path);
     static QVector<Track> evaluateSmartPlaylist(const SmartPlaylist &sp, const QVector<Track> &allTracks);
 
     // M3U / M3U8 playlist import & export

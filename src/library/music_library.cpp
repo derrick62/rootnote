@@ -37,9 +37,13 @@ namespace Rootnote {
 namespace {
 
 const QStringList audioExtensions = {QStringLiteral("mp3"), QStringLiteral("flac"), QStringLiteral("ogg"),
-                                     QStringLiteral("wav"), QStringLiteral("m4a"), QStringLiteral("aac"), QStringLiteral("opus"), QStringLiteral("m4b"), QStringLiteral("aiff"),
-    // Video containers play as sound only: no video output is attached.
-    QStringLiteral("mp4"), QStringLiteral("m4v"), QStringLiteral("mkv"), QStringLiteral("webm"), QStringLiteral("mov"), QStringLiteral("avi")};
+                                     QStringLiteral("wav"), QStringLiteral("m4a"), QStringLiteral("aac"),
+                                     QStringLiteral("opus"), QStringLiteral("m4b"), QStringLiteral("aiff")};
+
+// Video containers play as sound only when explicitly opened by the user;
+// they are never auto-loaded when scanning music folders.
+const QStringList videoExtensions = {QStringLiteral("mp4"), QStringLiteral("m4v"), QStringLiteral("mkv"),
+                                     QStringLiteral("webm"), QStringLiteral("mov"), QStringLiteral("avi")};
 
 const QString columns = QStringLiteral(
     "id, path, title, artist, album, genre, duration_seconds, favorite, album_artist, track_no, year, "
@@ -230,8 +234,10 @@ QStringList expand(const QStringList &paths)
             }
             found.sort(Qt::CaseInsensitive);
             files << found;
-        } else if (info.isFile() && audioExtensions.contains(info.suffix().toLower())) {
-            files << info.absoluteFilePath();
+        } else if (info.isFile()) {
+            const QString ext = info.suffix().toLower();
+            if (audioExtensions.contains(ext) || videoExtensions.contains(ext))
+                files << info.absoluteFilePath();
         }
     }
     return files;
@@ -879,6 +885,11 @@ void MusicLibrary::deleteSmartPlaylist(int id)
     q.prepare(QStringLiteral("DELETE FROM smart_playlists WHERE id=?"));
     q.addBindValue(id);
     if (!q.exec()) emit errorOccurred(q.lastError().text());
+}
+
+bool MusicLibrary::isVideoContainer(const QString &path)
+{
+    return videoExtensions.contains(QFileInfo(path).suffix().toLower());
 }
 
 QVector<Track> MusicLibrary::evaluateSmartPlaylist(const SmartPlaylist &sp, const QVector<Track> &allTracks)

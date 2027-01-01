@@ -551,6 +551,39 @@ private slots:
         QVERIFY(!Theme::icon(Theme::Glyph::VolumeMuted, QStringLiteral("#888888")).pixmap(16, 16).isNull());
         QVERIFY(!Theme::icon(Theme::Glyph::Refresh, QStringLiteral("#ffffff")).pixmap(16, 16).isNull());
     }
+
+    void videoContainersNotAutoLoadedFromFolders()
+    {
+        QTemporaryDir dir;
+        const QString song = dir.filePath("song.wav");
+        const QString video = dir.filePath("clip.mp4");
+        writeWav(song, 1);
+        writeWav(video, 1); // container extension check is suffix-based
+
+        QVERIFY(!MusicLibrary::isVideoContainer(song));
+        QVERIFY(MusicLibrary::isVideoContainer(video));
+
+        MusicLibrary lib;
+        QVERIFY(lib.open(dir.filePath("video_test.db")));
+
+        // Directory scan must NOT auto-load .mp4 video containers
+        QSignalSpy done(&lib, &MusicLibrary::importFinished);
+        lib.importPaths({dir.path()});
+        QVERIFY(done.wait(5000));
+        QCOMPARE(lib.tracks().size(), 1);
+        QCOMPARE(lib.tracks().first().path, song);
+
+        // Explicit file import DOES accept .mp4 and supports favoriting
+        done.clear();
+        lib.importPaths({video});
+        QVERIFY(done.wait(5000));
+        const QVector<int> ids = done.takeFirst().at(1).value<QVector<int>>();
+        QCOMPARE(ids.size(), 1);
+        lib.setFavorite(ids.first(), true);
+        const auto fetched = lib.tracksByIds(ids);
+        QCOMPARE(fetched.size(), 1);
+        QVERIFY(fetched.first().favorite);
+    }
 };
 
 QTEST_MAIN(CoreTest)

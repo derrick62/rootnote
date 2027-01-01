@@ -32,12 +32,12 @@ void MainWindow::reloadTabs(int selectId)
     refreshTracks();
 }
 
-// Library tabs leave out files that are gone. Nothing is deleted.
+// Library tabs leave out files that are gone and video containers (which only appear in Now playing / Favorites).
 QVector<Track> MainWindow::availableTracks() const
 {
     QVector<Track> out;
     for (const Track &t : library_->tracks())
-        if (fileExists(t.path)) out << t;
+        if (!MusicLibrary::isVideoContainer(t.path) && fileExists(t.path)) out << t;
     return out;
 }
 
@@ -92,7 +92,11 @@ QVector<Track> MainWindow::sourceTracks() const
     QVector<Track> out;
     if (source_ == Source::Recent) {
         for (const Track &t : library_->recentTracks())
-            if (fileExists(t.path)) out << t;
+            if (!MusicLibrary::isVideoContainer(t.path) && fileExists(t.path)) out << t;
+    } else if (source_ == Source::Favorites) {
+        // Favorites intentionally include favorited video containers as well as audio tracks.
+        for (const Track &t : library_->tracks())
+            if (t.favorite && fileExists(t.path)) out << t;
     } else {
         const QVector<Track> all = availableTracks();
         if (source_ == Source::AllTracks) {
@@ -100,7 +104,7 @@ QVector<Track> MainWindow::sourceTracks() const
         } else {
             const QString group = currentGroup();
             for (const Track &t : all)
-                if (source_ == Source::Favorites ? t.favorite : groupOf(t, int(source_)) == group) out << t;
+                if (groupOf(t, int(source_)) == group) out << t;
             if (source_ == Source::Albums)
                 std::stable_sort(out.begin(), out.end(), [](const Track &a, const Track &b) { return a.trackNo < b.trackNo; });
         }
